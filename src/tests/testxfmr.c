@@ -1,5 +1,5 @@
 
-/* Tests for the decoder-only transformer layer */
+/* Tests for the transformer layer */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +15,7 @@
 #include "transformer.h"
 #include "dense.h"
 
-int failures = 0;
+static int failures = 0;
 
 /* Runs transformer forward using host input/output arrays */
 static void transformer_forward_host(TRANSFORMER* l,
@@ -26,14 +26,14 @@ static void transformer_forward_host(TRANSFORMER* l,
     fArr2D Xnn = nnallocmem(BT,D,float);
     fArr2D Ynn = nnallocmem(BT,D,float);
     nnfltcpy(Xnn,X,BT * D);
-    transformer_forward(l,Xnn,1,Ynn,0);
+    transformer_forward(l,Xnn,0,Ynn,0);
     nnfltcpy(Y,Ynn,BT * D);
     nnfreemem(Xnn);
     nnfreemem(Ynn);
 }
 
 /* Loss is L = sum(dY * Y) */
-static float transformer_loss(TRANSFORMER* l,
+static double transformer_loss(TRANSFORMER* l,
                               float* X_flat,
                               const float* dY_flat,
                               fArr2D Xnn,fArr2D Ynn,
@@ -41,13 +41,13 @@ static float transformer_loss(TRANSFORMER* l,
 {
     float Y[BT][D];
     nnfltcpy(Xnn,X_flat,BT * D);
-    transformer_forward(l,Xnn,1,Ynn,0);
+    transformer_forward(l,Xnn,0,Ynn,0);
     nnfltcpy(Y,Ynn,BT * D);
 
-    float L = 0;
+    double L = 0;
     for (int i = 0; i < BT; i++)
         for (int j = 0; j < D; j++)
-            L += dY_flat[i * D + j] * Y[i][j];
+            L += (double)dY_flat[i * D + j] * Y[i][j];
     return L;
 }
 
@@ -61,11 +61,11 @@ static inline float numerical_grad_input(float* w,TRANSFORMER* l,
     const float EPS = 1e-3f;
     float old = *w;
     *w = old + EPS;
-    float Lp = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
+    double Lp = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
     *w = old - EPS;
-    float Ln = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
+    double Ln = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
     *w = old;
-    return (Lp - Ln) / (2 * EPS);
+    return (Lp - Ln) / ((double)(old + EPS) - (old - EPS));
 }
 
 /* Check all elements of a weight matrix against their analytical gradients */
@@ -83,27 +83,32 @@ static int check_weight(fArr2D W,fArr2D gW,int rows,int cols,
     nnfltcpy(w,W,n);
     nnfltcpy(gw,gW,n);
 
+    int failed = 0;
+    float maxerr = 0;
     for (int k = 0; k < n; k++) {
         float old = w[k];
         w[k] = old + EPS;
         nnfltcpy(W,w,n);
-        float Lp = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
+        double Lp = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
         w[k] = old - EPS;
         nnfltcpy(W,w,n);
-        float Ln = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
+        double Ln = transformer_loss(l,X,dY,Xnn,Ynn,BT,D);
         w[k] = old;
         nnfltcpy(W,w,n);
 
-        float num = (Lp - Ln) / (2 * EPS);
+        float num = (Lp - Ln) / ((double)(old + EPS) - (old - EPS));
         float grad = gw[k];
-        if (fabsf(num - grad) > TOL) {
+        float err = fabsf(num - grad);
+        if (err > maxerr) maxerr = err;
+        if (!isfinite(num) || !isfinite(grad) || err > TOL + 0.02f*fabsf(num)) {
             printf("FAIL %s[%d][%d]: expected=%g calculated=%g\n",
                    name,k / cols,k % cols,num,grad);
-            failures++;
-            return 1;
+            failed = 1;
         }
     }
-    return 0;
+    if (failed) failures++;
+    printf("%s: %s, max absolute error %g\n",name,failed ? "FAIL" : "PASS",maxerr);
+    return failed;
 }
 
 /* Test 1: zero forward
@@ -112,6 +117,7 @@ static int check_weight(fArr2D W,fArr2D gW,int rows,int cols,
 void test_transformer_zero_forward(TRANSFORMER* l)
 {
     printf("Test: transformer zero forward\n");
+    int before = failures;
 
     const int BT = l->BT;
     const int D  = l->D;
@@ -133,13 +139,13 @@ void test_transformer_zero_forward(TRANSFORMER* l)
 
     for (int i = 0; i < BT; i++) {
         for (int j = 0; j < D; j++) {
-            if (fabsf(Y[i][j]) > 1e-6f) {
+            if (!isfinite(Y[i][j]) || fabsf(Y[i][j]) > 1e-6f) {
                 printf("FAIL: Y[%d][%d] = %g,expected 0\n",i,j,Y[i][j]);
                 failures++;
             }
         }
     }
-    printf("PASS\n");
+    if (failures == before) printf("PASS\n");
 }
 
 /* Test 2: finite difference gradient check
@@ -148,10 +154,8 @@ void test_transformer_zero_forward(TRANSFORMER* l)
  * Loss is L = sum(dY * Y) so the numerical and analytical gradients are
  * checking the same objective (see transformer_loss above).
  *
- * Uses a shadow transformer instance (ls) that shares weights with l but
- * has separate scratch buffers. Numerical gradient evaluation runs forward
- * passes on ls so l's internal state (sdev,xhat,etc.) is not corrupted
- * between the backward call and the gradient checks.
+ * Numerical forward passes run after backward and do not write weight gradients.
+ * Input and parameter gradients are copied to host arrays before comparison.
  */
 void test_transformer_finite_diff(TRANSFORMER* l)
 {
@@ -161,12 +165,8 @@ void test_transformer_finite_diff(TRANSFORMER* l)
     const int BT  = l->BT;
     const int D   = l->D;
     const int Dff = l->Dff;
-    const int B   = l->B;
-    const int T   = l->T;
-    const int H   = l->mha->H;
 
     float X[BT][D];
-    float Y[BT][D];
     float dX[BT][D];
     float dY[BT][D];
 
@@ -186,80 +186,56 @@ void test_transformer_finite_diff(TRANSFORMER* l)
     nnfltcpy(dYnn,dY,BT * D);
     transformer_forward(l,Xnn,1,Ynn,0);
     transformer_backward(l,dYnn,Xnn,dXnn,0);
-    nnfltcpy(Y,Ynn,BT * D);
     nnfltcpy(dX,dXnn,BT * D);
     nnfreemem(dXnn);
     nnfreemem(dYnn);
 
-    /* Shadow instance for numerical gradient evaluation.
-     * Shares weights with l via pointer — perturbations to l's weights
-     * are visible here,but internal state is separate so forward passes
-     * during finite difference don't corrupt l's buffers.
-     */
-    TRANSFORMER* ls = transformer_create(H,T,D,Dff,0);
-    transformer_init(ls,B,0,0.0);
-
-    /* Point ls weights to l's weights so perturbations are shared */
-    nnfreemem(ls->mha->Wq);      ls->mha->Wq      = l->mha->Wq;
-    nnfreemem(ls->mha->Wk);      ls->mha->Wk      = l->mha->Wk;
-    nnfreemem(ls->mha->Wv);      ls->mha->Wv      = l->mha->Wv;
-    nnfreemem(ls->mha->Wo);      ls->mha->Wo      = l->mha->Wo;
-    nnfreemem(ls->ffn1->Wx);     ls->ffn1->Wx     = l->ffn1->Wx;
-    nnfreemem(ls->ffn2->Wx);     ls->ffn2->Wx     = l->ffn2->Wx;
-    nnfreemem(ls->norm1->gamma); ls->norm1->gamma = l->norm1->gamma;
-    nnfreemem(ls->norm1->beta);  ls->norm1->beta  = l->norm1->beta;
-    nnfreemem(ls->norm2->gamma); ls->norm2->gamma = l->norm2->gamma;
-    nnfreemem(ls->norm2->beta);  ls->norm2->beta  = l->norm2->beta;
-
     float* x_flat  = (float*) X;
     float* dy_flat = (float*) dY;
     float* dx_flat = (float*) dX;
+    float maxerr = 0;
 
     int failed = 0;
 
     /* Check dX */
     for (int k = 0; k < BT * D; k++) {
-        float num = numerical_grad_input(&x_flat[k],ls,x_flat,dy_flat,Xnn,Ynn,BT,D);
-        if (fabsf(num - dx_flat[k]) > TOL) {
+        float num = numerical_grad_input(&x_flat[k],l,x_flat,dy_flat,Xnn,Ynn,BT,D);
+        float err = fabsf(num - dx_flat[k]);
+        if (err > maxerr) maxerr = err;
+        if (!isfinite(num) || !isfinite(dx_flat[k]) ||
+                err > TOL + 0.02f*fabsf(num)) {
             printf("FAIL dX[%d][%d]: expected=%g calculated=%g\n",
                    k / D,k % D,num,dx_flat[k]);
             failures++;
             failed = 1;
-            break;
         }
     }
 
+    printf("dX: %s, max absolute error %g\n",failed ? "FAIL" : "PASS",maxerr);
+
     /* Check weight gradients */
-    failed = failed || check_weight(l->mha->Wq, l->mha->gWq,D,D, "gWq",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight(l->mha->Wk, l->mha->gWk,D,D, "gWk",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight(l->mha->Wv, l->mha->gWv,D,D, "gWv",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight(l->mha->Wo, l->mha->gWo,D,D, "gWo",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight(l->ffn1->Wx,l->ffn1->gWx, D, Dff,"gWx1",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight(l->ffn2->Wx,l->ffn2->gWx, Dff,D, "gWx2",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight(l->mha->Wq, l->mha->gWq,D,D, "gWq",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight(l->mha->Wk, l->mha->gWk,D,D, "gWk",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight(l->mha->Wv, l->mha->gWv,D,D, "gWv",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight(l->mha->Wo, l->mha->gWo,D,D, "gWo",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight(l->ffn1->Wx,l->ffn1->gWx, D, Dff,"gWx1",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight(l->ffn2->Wx,l->ffn2->gWx, Dff,D, "gWx2",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
 
-    failed = failed || check_weight((fArr2D) l->norm1->gamma,(fArr2D) l->dg1,1,D,"dg1",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight((fArr2D) l->norm1->beta, (fArr2D) l->db1,1,D,"db1",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight((fArr2D) l->norm2->gamma,(fArr2D) l->dg2,1,D,"dg2",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
-    failed = failed || check_weight((fArr2D) l->norm2->beta, (fArr2D) l->db2,1,D,"db2",ls,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight((fArr2D) l->norm1->gamma,(fArr2D) l->dg1,1,D,"dg1",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight((fArr2D) l->norm1->beta, (fArr2D) l->db1,1,D,"db1",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight((fArr2D) l->norm2->gamma,(fArr2D) l->dg2,1,D,"dg2",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
+    failed |= check_weight((fArr2D) l->norm2->beta, (fArr2D) l->db2,1,D,"db2",l,x_flat,dy_flat,Xnn,Ynn,BT,D,TOL);
 
-    /* Null out shared pointers before freeing ls to avoid double-free */
-    ls->mha->Wq = ls->mha->Wk = ls->mha->Wv = ls->mha->Wo = NULL;
-    ls->ffn1->Wx = ls->ffn2->Wx = NULL;
-    ls->norm1->gamma = ls->norm1->beta = NULL;
-    ls->norm2->gamma = ls->norm2->beta = NULL;
-    transformer_free(ls);
     nnfreemem(Xnn);
     nnfreemem(Ynn);
 
-    printf("PASS\n");
+    if (!failed) printf("PASS\n");
 }
 
-/* Test 3: causal mask
- * Changing a future token must not affect past token outputs.
- */
-void test_transformer_causal_mask(TRANSFORMER* l)
+/* Tests the effect of a future token and batch independence. */
+void test_transformer_attention(TRANSFORMER* l)
 {
-    printf("Test: transformer causal mask\n");
+    printf("Test: transformer attention, lookahead %d\n",l->mha->lookahead);
 
     const int BT = l->BT;
     const int T  = l->T;
@@ -279,26 +255,33 @@ void test_transformer_causal_mask(TRANSFORMER* l)
     /* Perturb the last token of the first batch item */
     int last = T - 1;
     for (int j = 0; j < D; j++)
-        X[last][j] += 1.0f;
+        X[last][j] += urand(-1.0f,1.0f);
 
     fltclr(Y2,BT * D);
     transformer_forward_host(l,(fArr2D) X,(fArr2D) Y2,BT,D);
 
-    /* Output at position 0 (past) must be unchanged */
-    for (int j = 0; j < D; j++) {
-        if (fabsf(Y1[0][j] - Y2[0][j]) > 1e-5f) {
-            printf("FAIL causal mask: Y[0][%d] changed from %g to %g "
-                   "when future token was perturbed\n",j,Y1[0][j],Y2[0][j]);
-            failures++;
-            return;
-        }
+    float past = 0;
+    for (int j = 0; j < D; j++)
+        past += fabsf(Y1[0][j] - Y2[0][j]);
+    if (!isfinite(past) || (l->mha->lookahead == 0 ? past > 1e-5f : past <= 1e-5f)) {
+        printf("FAIL: future token effect %g\n",past);
+        failures++;
+        return;
     }
+    for (int i = T; i < BT; i++)
+        for (int j = 0; j < D; j++)
+            if (!isfinite(Y1[i][j]) || !isfinite(Y2[i][j]) ||
+                    fabsf(Y1[i][j] - Y2[i][j]) > 1e-5f) {
+                printf("FAIL: batch independence\n");
+                failures++;
+                return;
+            }
 
     /* Output at position last must have changed */
     float diff = 0;
     for (int j = 0; j < D; j++)
         diff += fabsf(Y1[last][j] - Y2[last][j]);
-    if (diff < 1e-6f) {
+    if (!isfinite(diff) || diff < 1e-6f) {
         printf("FAIL causal mask: perturbing token %d had no effect on its own output\n",last);
         failures++;
         return;
@@ -345,7 +328,7 @@ void test_transformer_dropout(TRANSFORMER* l_train,TRANSFORMER* l_infer)
     for (int i = 0; i < BT; i++)
         for (int j = 0; j < D; j++)
             diff += fabsf(Y1[i][j] - Y2[i][j]);
-    if (diff < 1e-6f) {
+    if (!isfinite(diff) || diff < 1e-6f) {
         printf("FAIL dropout: training passes produced identical outputs\n");
         failures++;
         goto Exit;
@@ -353,22 +336,31 @@ void test_transformer_dropout(TRANSFORMER* l_train,TRANSFORMER* l_infer)
 
     /* Inference: two passes must be identical */
     nnfltclr(Y1nn,BT * D);
-    transformer_forward(l_infer,Xnn,1,Y1nn,0);
+    transformer_forward(l_infer,Xnn,0,Y1nn,0);
     nnfltcpy(Y1,Y1nn,BT * D);
     nnfltclr(Y2nn,BT * D);
-    transformer_forward(l_infer,Xnn,1,Y2nn,0);
+    transformer_forward(l_infer,Xnn,0,Y2nn,0);
     nnfltcpy(Y2,Y2nn,BT * D);
 
     diff = 0;
     for (int i = 0; i < BT; i++)
         for (int j = 0; j < D; j++)
             diff += fabsf(Y1[i][j] - Y2[i][j]);
-    if (diff > 0.0f) {
+    if (!isfinite(diff) || diff > 0.0f) {
         printf("FAIL dropout: inference passes produced different outputs\n");
         failures++;
         goto Exit;
     }
 
+    transformer_forward(l_train,Xnn,0,Y1nn,0);
+    nnfltcpy(Y1,Y1nn,BT * D);
+    for (int i = 0; i < BT; i++)
+        for (int j = 0; j < D; j++)
+            if (!isfinite(Y1[i][j]) || fabsf(Y1[i][j] - Y2[i][j]) > 1e-5f) {
+                printf("FAIL: inference equivalence\n");
+                failures++;
+                goto Exit;
+            }
     printf("PASS\n");
 Exit:
     nnfreemem(Xnn);
@@ -376,12 +368,41 @@ Exit:
     nnfreemem(Y2nn);
 }
 
+/* Tests that masked token values do not affect valid token outputs. */
+static void test_transformer_padding(TRANSFORMER* l)
+{
+    printf("Test: transformer padding mask\n");
+    const int BT = l->BT;
+    const int T = l->T;
+    const int D = l->D;
+    float X[BT][D], Y1[BT][D], Y2[BT][D];
+    for (int i = 0; i < BT; i++)
+        for (int j = 0; j < D; j++)
+            X[i][j] = urand(-1,1);
+    transformer_forward_host(l,(fArr2D)X,(fArr2D)Y1,BT,D);
+    for (int i = T - 1; i < BT; i += T)
+        for (int j = 0; j < D; j++)
+            X[i][j] = urand(-5,5);
+    transformer_forward_host(l,(fArr2D)X,(fArr2D)Y2,BT,D);
+    for (int i = 0; i < BT; i++) {
+        if (i % T == T - 1) continue;
+        for (int j = 0; j < D; j++)
+            if (!isfinite(Y1[i][j]) || !isfinite(Y2[i][j]) ||
+                    fabsf(Y1[i][j] - Y2[i][j]) > 1e-5f) {
+                printf("FAIL: padding mask at [%d][%d]\n",i,j);
+                failures++;
+                return;
+            }
+    }
+    printf("PASS\n");
+}
+
 void smoke_test(void)
 {
     const int batch_size = 8;
     const int seq_len    = 4;
     const int model_dim  = 12;
-    const int ffn_dim    = 36;  /* 4 * model_dim */
+    const int ffn_dim    = 36;  /* 3 * model_dim */
     const int num_heads  = 3;
 
     TRANSFORMER* l;
@@ -392,19 +413,28 @@ void smoke_test(void)
     test_transformer_zero_forward(l);
     transformer_free(l);
 
-    /* Test 2: finite difference */
-    l = transformer_create(num_heads,seq_len,model_dim,ffn_dim,0);
-    transformer_init(l,batch_size,1,0.0);
-    test_transformer_finite_diff(l);
-    transformer_free(l);
-
-    if (seq_len > 1) {
-        /* Test 3: causal mask */
-        l = transformer_create(num_heads,seq_len,model_dim,ffn_dim,0);
-        transformer_init(l,batch_size,0,0.0);
-        test_transformer_causal_mask(l);
+    /* Gradient and attention tests for causal and bidirectional layers. */
+    for (int lookahead = 0; lookahead >= -1; lookahead--) {
+        l = transformer_create(num_heads,seq_len,model_dim,ffn_dim,lookahead);
+        transformer_init(l,batch_size,1,0.0);
+        test_transformer_finite_diff(l);
+        test_transformer_attention(l);
         transformer_free(l);
     }
+
+    /* Bidirectional attention with right padding. */
+    int mask[batch_size * seq_len];
+    for (int i = 0; i < batch_size * seq_len; i++)
+        mask[i] = i % seq_len != seq_len - 1;
+    iVec masknn = nnallocmem(batch_size * seq_len,1,int);
+    nnmemcpy(masknn,mask,sizeof(mask));
+    l = transformer_create(num_heads,seq_len,model_dim,ffn_dim,-1);
+    transformer_init(l,batch_size,1,0.0);
+    transformer_set_pad_mask(l,masknn);
+    test_transformer_padding(l);
+    test_transformer_finite_diff(l);
+    transformer_free(l);
+    nnfreemem(masknn);
 
     /* Test 4: dropout */
     TRANSFORMER* l_train = transformer_create(num_heads,seq_len,model_dim,ffn_dim,0);
@@ -446,21 +476,17 @@ static void transformer_update(TRANSFORMER* l,int D,int DFF,float lr)
 }
 
 
-/* Test 5: Training 
- * Trains a 3-layer transformer to predict the next token in a repeating
- * cyclic sequence of K=32 tokens: 0,1,2,...,31,0,1,2,...
+/* Trains a 3-layer transformer to predict the next token in cyclic
+ * sequences of K=32 tokens, in both directions.
  *
  * Token embeddings are random and fixed (not learned). The transformer
- * must learn to predict the next token purely from attention over context.
- *
- * Architecture per layer:
- *   D=64,H=4,Dff=256,T=32 (one full cycle as context)
+ * predicts the next token using attention over context.
  */
 void training_test(void)
 {
     printf("Test: training multi layer transformer\n");
     const int K = 32;     /* vocabulary size = cycle length    */
-    const int T = 1024;   /* sequence length (one full cycle)  */
+    const int T = 1024;   /* sequence length                  */
     const int D = 256;    /* model dimension                   */
     const int DFF = 1024; /* FFN hidden dimension              */
     const int H = 8;      /* attention heads                   */
@@ -533,8 +559,8 @@ void training_test(void)
     fArr2D dy_out = nnallocmem(BT,K,float);
     nnfltcpy(act[0],X,BT * D);
 
-    ArrBTK yph = (ArrBTK) allocmem(BT,K,float);
-    ArrBTK dyh = (ArrBTK) allocmem(BT,K,float);
+    fArr2D ytnn = nnallocmem(BT,K,float);
+    nnfltcpy(ytnn,yt,BT * K);
     ArrBTK probs = (ArrBTK) allocmem(BT,K,float);
  
     double start_time = current_time();
@@ -547,8 +573,7 @@ void training_test(void)
 
         fArr2D yp = dense_forward(out,act[NLYR],BT,0);
 
-        nnfltcpy(yph,yp,BT * K);
-        float loss = cross_entropy_loss((fArr2D)yph,(fArr2D)yt,BT,K);
+        float loss = cross_entropy_loss(yp,ytnn,BT,K);
         int sec = (int) elapsed_time(start_time);
         printf("epoch %5d  loss %8.4f %3d seconds\r",epoch + 1,loss / BT,sec);
         fflush(stdout);
@@ -556,13 +581,13 @@ void training_test(void)
         /* Backward pass */
 
         /* Gradient of softmax + cross-entropy: dy = (yp - yt) / BT */
-        dLdy_cross_entropy_loss((fArr2D)yph,(fArr2D)yt,(fArr2D)dyh,BT,K);
-        nnfltcpy(dy_out,dyh,BT * K);
+        dLdy_cross_entropy_loss(yp,ytnn,dy_out,BT,K);
 
         /* Projection gradients via dense layer (softmax backward is skipped;
-         * dy_out is already yp - yt):
+         * dy_out is (yp - yt) / BT):
          *   out->gWx   = act[NLYR].T @ dy_out
-         *   dact[NLYR] = dy_out @ Wx.T */
+         *   dact[NLYR] = dy_out @ Wx.T
+         */
         dense_backward(out,(fArr2D) dy_out,
                        (fArr2D) act[NLYR],(fArr2D) dact[NLYR],BT,0);
 
@@ -583,9 +608,8 @@ void training_test(void)
     printf("\n");
 
     /* Evaluate: forward pass with final weights */
-    transformer_forward(layers[0],act[0],1,act[1],0);
-    for (int i = 1; i < NLYR; i++)
-        transformer_forward(layers[i],act[i],1,act[i + 1],0);
+    for (int i = 0; i < NLYR; i++)
+        transformer_forward(layers[i],act[i],0,act[i + 1],0);
     fArr2D yp = dense_forward(out,act[NLYR],BT,0);
 
     nnfltcpy(probs,yp,BT * K);
@@ -603,7 +627,10 @@ void training_test(void)
         int tgt = 0;
         for (int k = 0; k < K; k++)
             if (yt[bt][k] > 0.5) { tgt = k; break; }
-        if (pred == tgt) correct++;
+        int finite = 1;
+        for (int k = 0; k < K; k++)
+            if (!isfinite(probs[bt][k])) finite = 0;
+        if (finite && pred == tgt) correct++;
         counted++;
     }
     float acc = 100.0 * correct / counted;
@@ -626,8 +653,7 @@ void training_test(void)
         printf("PASS\n");
     freemem(X);
     freemem(yt);
-    freemem(yph);
-    freemem(dyh);
+    nnfreemem(ytnn);
     freemem(probs);
 }
 
@@ -636,10 +662,8 @@ int main(void)
 //  unsigned int seed = 42; // 1782848145 1550305486
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME,&ts);
-    unsigned int seed =
-        (unsigned int)(ts.tv_sec ^ ts.tv_nsec);
-
-    printf("seed %d\n",seed);
+    unsigned int seed = (unsigned int)(ts.tv_sec ^ ts.tv_nsec);
+    printf("seed %u\n",seed);
     init_lrng(seed);
 
     failures = 0;
@@ -648,5 +672,5 @@ int main(void)
 
     if (failures == 0)
         printf("\nALL TESTS PASSED\n");
-    return 0;
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -53,7 +53,7 @@ TESTS = testmem cblastest cudatest \
 		testqr testsvd testpca \
 		testadamw testctc testnorm \
 		testdense testlstm testmodel \
-		testembed testlmemb testmha \
+		testembed testlmemb testmha testenc \
 		testxfmr testsmsftmax testioformat
 
 SRCS = $(shell find $(SRC_DIR) -name '*.c')
