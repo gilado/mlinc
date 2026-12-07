@@ -49,4 +49,21 @@ static inline void cufltcpy(void* restrict d, const void* restrict s, int n)
 #endif
         cudaMemcpy(d,s,n * sizeof(float),cudaMemcpyDefault);
 }
+/* Adds an array of n floats to another array.
+ *
+ * Parameters:
+ *   d : Pointer to the destination array, updated in place.
+ *   s : Pointer to the source array.
+ *   n : Number of elements to add.
+ *
+ * Both arrays must reside in device memory and must not overlap.
+ */
+#ifdef __cplusplus
+extern "C" {
+#endif
+void cufltadd(void* restrict d, const void* restrict s, int n);
+#ifdef __cplusplus
+}
+#endif
+
 #endif

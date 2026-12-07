@@ -8,11 +8,9 @@
  *   - In the paper the FFN use a bias term (Sec. 3.3. Eq. 2),
  *     This implementation omits the bias.
  */
-#include <string.h>
 #include "float.h"
 #include "mem.h"
 #include "arraytypes.h"
-#include "array.h"
 #include "dropout.h"
 #include "mha.h"
 #include "addnorm.h"
@@ -79,22 +77,22 @@ void transformer_init(TRANSFORMER* l, int batch_size, int training, float dropou
     dense_init(l->ffn1,D,BT,training);
     dense_init(l->ffn2,Dff,BT,training);
 
-    l->mha_out = allocmem(BT,D,float);
-    l->norm1_out = allocmem(BT,D,float);
+    l->mha_out = nnallocmem(BT,D,float);
+    l->norm1_out = nnallocmem(BT,D,float);
 
     if (!training) return;
 
-    l->d_norm2_in = allocmem(BT,D,float);
-    l->d_ffn1_in = allocmem(BT,Dff,float);
-    l->d_norm1_in = allocmem(BT,D,float);
-    l->d_mha_out = allocmem(BT,D,float);
-    l->d_ffn2_in = allocmem(BT,D,float);
-    l->d_mha_masked = allocmem(BT,D,float);
+    l->d_norm2_in = nnallocmem(BT,D,float);
+    l->d_ffn1_in = nnallocmem(BT,Dff,float);
+    l->d_norm1_in = nnallocmem(BT,D,float);
+    l->d_mha_out = nnallocmem(BT,D,float);
+    l->d_ffn2_in = nnallocmem(BT,D,float);
+    l->d_mha_masked = nnallocmem(BT,D,float);
 
-    l->dg1 = allocmem(D,1,float);
-    l->db1 = allocmem(D,1,float);
-    l->dg2 = allocmem(D,1,float);
-    l->db2 = allocmem(D,1,float);
+    l->dg1 = nnallocmem(D,1,float);
+    l->db1 = nnallocmem(D,1,float);
+    l->dg2 = nnallocmem(D,1,float);
+    l->db2 = nnallocmem(D,1,float);
 
     if (dropout_rate > 0) {
         l->dropout1 = dropout_create(dropout_rate);
@@ -143,18 +141,18 @@ void transformer_free(TRANSFORMER* l)
     dropout_free(l->dropout2);
     mha_free(l->mha);
 
-    freemem(l->mha_out);
-    freemem(l->norm1_out);
-    freemem(l->d_norm2_in);
-    freemem(l->d_ffn1_in);
-    freemem(l->d_norm1_in);
-    freemem(l->d_mha_out);
-    freemem(l->d_ffn2_in);
-    freemem(l->d_mha_masked);
-    freemem(l->dg1);
-    freemem(l->db1);
-    freemem(l->dg2);
-    freemem(l->db2);
+    nnfreemem(l->mha_out);
+    nnfreemem(l->norm1_out);
+    nnfreemem(l->d_norm2_in);
+    nnfreemem(l->d_ffn1_in);
+    nnfreemem(l->d_norm1_in);
+    nnfreemem(l->d_mha_out);
+    nnfreemem(l->d_ffn2_in);
+    nnfreemem(l->d_mha_masked);
+    nnfreemem(l->dg1);
+    nnfreemem(l->db1);
+    nnfreemem(l->dg2);
+    nnfreemem(l->db2);
 
     freemem(l);
 }
@@ -261,12 +259,6 @@ void transformer_forward_step(TRANSFORMER* restrict l,
     addnorm_forward(l->norm2,l->norm1_out,ffn2_out,Y);
 }
 
-static inline void transformer_add(fArr2D a1, fArr2D a2, int BT, int D)
-{
-    for (int i = 0; i < BT * D; i++)
-        ((float*) a1)[i] += ((float*) a2)[i];
-}
-
 /* transformer_backward - backward pass of a decoder-only transformer layer.
  *
  * Computes gradients of the loss with respect to weights and inputs,
@@ -328,20 +320,12 @@ void transformer_backward(TRANSFORMER* restrict l,
     const int BT = l->BT;
     const int D = l->D;
 
-    typedef float (*ArrBTD)[D];
-
-    ArrBTD norm1_out = (ArrBTD) l->norm1_out;
-    ArrBTD d_norm2_in = (ArrBTD) l->d_norm2_in;
-    ArrBTD d_ffn1_in = (ArrBTD) l->d_ffn1_in;
-    ArrBTD d_norm1_in = (ArrBTD) l->d_norm1_in;
-    ArrBTD d_mha_out  = (ArrBTD) l->d_mha_out;
-
     /* Step 4 backward - second residual add + layer norm
      * (reverse of Y = LayerNorm(norm1_out + ffn2_out)):
      * d_norm2_in = addnorm_backward(dY)
      *   same gradient flows into both ffn2_out branch and norm1_out branch
      */
-    addnorm_backward(l->norm2,dY,d_norm2_in,l->dg2,l->db2);
+    addnorm_backward(l->norm2,dY,l->d_norm2_in,l->dg2,l->db2);
 
     /* Step 3 backward - FFN
      * (reverse of ffn2_out = dropout(ffn1_out @ Wx2)):
@@ -349,9 +333,9 @@ void transformer_backward(TRANSFORMER* restrict l,
      */
     fArr2D d_ffn2_in = l->d_ffn2_in;
     if (l->training && l->dropout2 != NULL)
-        dropout_backward(l->dropout2,d_norm2_in,d_ffn2_in,BT);
+        dropout_backward(l->dropout2,l->d_norm2_in,d_ffn2_in,BT);
     else
-        d_ffn2_in = (fArr2D) d_norm2_in;
+        d_ffn2_in = l->d_norm2_in;
 
     /* Step 3 backward continued
      * (reverse of ffn2_out = ffn1_out @ Wx2):
@@ -361,22 +345,22 @@ void transformer_backward(TRANSFORMER* restrict l,
      * gWx1 = norm1_out.T @ d_ffn1_in
      * d_norm1_in = d_ffn1_in @ Wx1.T (through gelu derivative)
      */
-    dense_backward(l->ffn2,d_ffn2_in,l->ffn1->h,(fArr2D) d_ffn1_in,BT,lyr);
+    dense_backward(l->ffn2,d_ffn2_in,l->ffn1->h,l->d_ffn1_in,BT,lyr);
 
-    dense_backward(l->ffn1,(fArr2D) d_ffn1_in,norm1_out,d_norm1_in,BT,lyr);
+    dense_backward(l->ffn1,l->d_ffn1_in,l->norm1_out,l->d_norm1_in,BT,lyr);
 
     /* Residual accumulation for norm2 skip connection:
      * d_norm1_in += d_norm2_in
      * (norm1_out feeds both the FFN branch and the AddNorm2 residual)
      */
-    transformer_add(l->d_norm1_in,l->d_norm2_in,BT,D);
+    nnfltadd(l->d_norm1_in,l->d_norm2_in,BT * D);
 
     /* Step 2 backward - first residual add + layer norm
      * (reverse of norm1_out = LayerNorm(X + mha_out)):
      * d_mha_out = addnorm_backward(d_norm1_in)
      *   same gradient flows into both mha_out branch and X branch
      */
-    addnorm_backward(l->norm1,d_norm1_in,d_mha_out,l->dg1,l->db1);
+    addnorm_backward(l->norm1,l->d_norm1_in,l->d_mha_out,l->dg1,l->db1);
 
     /* Step 1 backward - masked MHA
      * (reverse of mha_out = dropout(MaskedMHA(X))):
@@ -387,14 +371,12 @@ void transformer_backward(TRANSFORMER* restrict l,
      */
     fArr2D d_mha_masked = l->d_mha_masked;
     if (l->training && l->dropout1 != NULL)
-        dropout_backward(l->dropout1,d_mha_out,d_mha_masked,BT);
+        dropout_backward(l->dropout1,l->d_mha_out,d_mha_masked,BT);
     else
         d_mha_masked = l->d_mha_out;
 
     mha_backward(l->mha,d_mha_masked,X,dX,0,lyr);
 
-    if (dX != NULL) {
-        for (int i = 0; i < BT * D; i++)
-            ((float*) dX)[i] += ((float*) d_mha_out)[i];
-    }
+    if (dX != NULL)
+        nnfltadd(dX,l->d_mha_out,BT * D);
 }

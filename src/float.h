@@ -52,12 +52,31 @@ static inline void fltcpy(void* restrict d, const void* restrict s, int n)
     memcpy(d,s,n * sizeof(float));
 }
 
+/* Adds an array of n floats to another array.
+ *
+ * Parameters:
+ *   d : Pointer to the destination array, updated in place.
+ *   s : Pointer to the source array.
+ *   n : Number of elements to add.
+ *
+ * The source and destination arrays must not overlap.
+ */
+static inline void fltadd(void* restrict d_, const void* restrict s_, int n)
+{
+    float* restrict d = (float*) d_;
+    const float* restrict s = (const float*) s_;
+    for (int i = 0; i < n; i++)
+        d[i] += s[i];
+}
+
 #ifdef USE_CUDA
 #define nnfltclr cufltclr
 #define nnfltcpy cufltcpy
+#define nnfltadd cufltadd
 #else
 #define nnfltclr fltclr
 #define nnfltcpy fltcpy
+#define nnfltadd fltadd
 #endif
 
 #endif

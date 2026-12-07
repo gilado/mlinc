@@ -19,9 +19,9 @@ extern "C" {
  *   T        - Sequence length
  *   D        - Vector dimension
  *
- *   Y[b][d] = sum_t(mask[b][t] * X[b*T+t][d]) / sum_t(mask[b][t])
+ * Y[b][d] = sum_t(mask[b][t] * X[b*T+t][d]) / sum_t(mask[b][t])
  *
- * An all-padding sequence produces a zero vector. The arrays must not overlap.
+ * An all-padding sequence produces a zero vector.
  */
 void masked_mean_pool(const fArr2D restrict X_,
                       const iVec restrict pad_mask,
@@ -35,10 +35,9 @@ void masked_mean_pool(const fArr2D restrict X_,
  *   dX       - Input gradient [B*T][D] (overwritten)
  *   B, T, D  - Same dimensions as in the forward pass
  *
- *   dX[b*T+t][d] = mask[b][t] * dY[b][d] / sum_t(mask[b][t])
+ * dX[b*T+t][d] = mask[b][t] * dY[b][d] / sum_t(mask[b][t])
  *
  * Padding positions (including all-padding sequences) receive zero.
- * The input and output arrays must not overlap.
  */
 void d_masked_mean_pool(const fArr2D restrict dY_,
                         const iVec restrict pad_mask,
