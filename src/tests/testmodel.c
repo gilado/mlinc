@@ -295,7 +295,7 @@ int test_dense_classification(
                         const int layers[], int layers_cnt,
                         char* optimizer, int batch_size,
                         float learning_rate, float weight_decay, int epochs)
-{   
+{
     const char* irisfile = "data/iris/iris.csv";
     char* title = "Confusion Matrix";
     printf("\n\nTrains a Multi Layer Perceptron to predict the \n");
@@ -398,6 +398,131 @@ int test_dense_classification(
         plot_cm(cm,3,iris_class_names,
                 epochs,losses,accuracies,v_losses,v_accuracies,
                 title,"numbers","Trains MLP to predict iris plant types");
+    }
+#else
+    (void) accuracies;
+    (void) losses;
+    (void) v_accuracies;
+    (void) v_losses;
+    (void) title;
+    printf("\n");
+#endif
+    model_free(m);
+    return 0;
+}
+
+/* Trains a Multi Layer Perceptron to predict whether an
+ * Iris plant is setosa or not, based on four features.
+ * Uses the R.A. Fisher Iris Plants Database
+ *
+ * https://archive.ics.uci.edu/dataset/53/iris
+ *
+ * layers array contains the size of each layer. One additional output layer
+ * is implied.  So for example if layers contains two elements, 32 and 16,
+ * three layers will be created with size of 32, 16, and 1.
+ */
+int test_dense_binary_classification(
+                        const int layers[], int layers_cnt,
+                        char* optimizer, int batch_size,
+                        float learning_rate, float weight_decay, int epochs)
+{
+    const char* irisfile = "data/iris/iris.csv";
+    char* title = "Confusion Matrix";
+    printf("\n\nTrains a Multi Layer Perceptron to predict \n");
+    printf("whether samples from the Iris dataset are setosa or not\n\n");
+    const int L = layers_cnt + 1;   /* Number of layers  */
+    const int M = IRIS_SAMPLE_CNT;  /* Number of samples */
+    const int B = batch_size;       /* Batch size        */
+    printf("%d layers (including output layer), %d input samples\n",L,M);
+    const int D = IRIS_FEAT_CNT;  /* Input vector dimension (excluding bias) */
+    const int N = 1;              /* Output vector dimension                 */
+    float X[M][D];    /* Iris Dataset                               */
+    int   yc[M];      /* True labels (values 0,1,2)                 */
+    float yt[M][N];   /* True binary labels (0 = setosa, 1 = other) */
+
+    /* Read data */
+    int ok = read_iris_file(irisfile,M,X,yc);
+    if (!ok)
+        return -1;
+    /* Shuffle samples to have even mix for train, validate, test sets*/
+    for (int i = M - 1; i > 0; i--) {
+        int j = (int) urand(0.0,1.0 + i);
+        /* Swap i sequence with j sequence */
+        float x_t[D]; fltcpy(x_t,X[i],D);
+        int yc_t = yc[i];
+        yc[i] = yc[j];
+        fltcpy(X[i],X[j],D);
+        yc[j] = yc_t;
+        fltcpy(X[j],x_t,D);
+    }
+    /* Convert Iris classes to binary labels */
+    for (int i = 0; i < M; i++)
+        yt[i][0] = (yc[i] != 0);
+
+    /* Create Model (multiple batches of B samples each) */
+    MODEL* m = model_create(L,B,D,0); /* don't normalize */
+    model_add(m,dense_create(layers[0],"relu",1),"dense");
+    for (int i = 1; i < L - 1; i++)
+        model_add(m,dense_create(layers[i],"relu",1),"dense");
+    model_add(m,dense_create(N,"BCEsigmoid",1),"dense");
+
+    model_compile(m,"binary-cross-entropy",optimizer);
+
+    /* Training set */
+    int trCnt = 8 * M / 10;
+    fArr2D xTr = X;
+    fArr2D yTr = yt;
+
+    /* Validation set */
+    int vdCnt = M / 10;
+    fArr2D xVd = X + trCnt;
+    fArr2D yVd = yt + trCnt;
+
+    /* Test set */
+    int teCnt = M - vdCnt - trCnt;
+    fArr2D xTe = X + trCnt + vdCnt;
+    fArr2D yTe = yt + trCnt + vdCnt;
+
+    float losses[epochs];
+    float accuracies[epochs];
+    float v_losses[epochs];
+    float v_accuracies[epochs];
+
+    model_fit(m,xTr,yTr,NULL,trCnt,
+                xVd,yVd,NULL,vdCnt,
+                epochs,learning_rate,weight_decay,
+                losses,accuracies,v_losses,v_accuracies,
+                "final=1 verbose=1");
+    printf("\n");
+
+    /* Test */
+    float yp[teCnt][N]; /* Output predictions */
+    model_predict(m,xTe,yp,teCnt);
+
+    const float threshold = 0.5f;
+    fArr2D ypTe = nnallocmem(teCnt,N,float);
+    fArr2D ytTe = nnallocmem(teCnt,N,float);
+    nnmemcpy(ypTe,yp,teCnt * N * sizeof(float));
+    nnmemcpy(ytTe,yTe,teCnt * N * sizeof(float));
+    float cnt = binary_match_sum(ypTe,ytTe,teCnt,threshold);
+    nnfreemem(ypTe);
+    nnfreemem(ytTe);
+    printf("Test accuracy %5.3f\n",cnt / teCnt);
+
+#ifdef HAS_PLOT
+    {
+        #include "../plot/plot.h"
+        const char* class_names[2] = {"setosa","other"};
+        int cm[2][2] = {{0}};
+        for (int i = 0; i < teCnt; i++) {
+            int tc = (int) yt[trCnt + vdCnt + i][0];
+            int pc = (yp[i][0] >= threshold);
+            cm[tc][pc]++;
+        }
+        plot_cm(cm,2,class_names,
+                epochs,losses,accuracies,v_losses,v_accuracies,title,
+                "numbers","Trains MLP to predict whether an iris is a setosa");
+
     }
 #else
     (void) accuracies;
@@ -802,7 +927,7 @@ int main(int argc, char** argv)
         "for example 'testmodel 1 3' will runs tests 1 and 3\n"
         "test numbers are 1..7 and are seperated by spaces  \n"
         "runs all tests if none specified                   \n";
-    int tests[6] = {0};
+    int tests[7] = {0};
    
     if (argc > 1) {
         for (int i = 1; i < argc; i++) {
@@ -847,10 +972,15 @@ int main(int argc, char** argv)
     }
     if (tests[4]) {
         init_lrng(42);
+        const int layers[2] = {12,12};
+        test_dense_binary_classification(layers,2,"linear",1,0.001,0.01,100);
+    }
+    if (tests[5]) {
+        init_lrng(42);
         const int layers[1] = {80};
         test_lstm_dense_classification(layers,1,"adamw",6,0.001,0.01,10);
     }
-    if (tests[5]) {
+    if (tests[6]) {
         init_lrng(42 * 2);
         const int heads = 4;
         const int model_dim = 64; /* must be a multiple of heads    */

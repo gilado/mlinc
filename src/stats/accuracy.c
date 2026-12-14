@@ -88,3 +88,36 @@ float match_sum(const fArr2D yp_/*[M][K]*/,
     return (float) match_cnt;
 }
 
+/* Calculates the accuracy factor between predicted classes and true labels.
+ *
+ * This function calculates the numerator of the accuracy factor between M
+ * predicted binary classes and M true labels. The result is a value between
+ * 0 and M, where 0 indicates no match and M indicates a perfect match.
+ *
+ * Parameters:
+ *   yp    - Predicted probabilities vector of size M, passed as [M][1] array
+ *   yt     - True binary labels vector of size M, passed as [M][1] array
+ *   M      - Number of samples
+ *   threshold - Probability threshold for predicting class 1 (typically 0.5)
+ *
+ * Note:
+ *   Predicted probabilities greater than or equal to threshold are
+ *   classified as 1, and all others as 0.
+ *   This function assumes all values of yt are either 0 or 1.
+ *   It does not check all values of yt to ensure that is the case.
+ *
+ * Returns:
+ *   Accuracy factor numerator value
+ */
+float binary_match_sum(const fArr2D yp_/*[M][1]*/,
+                       const fArr2D yt_/*[M][1]*/,
+                       int M, float threshold)
+{
+    const float* yp = (const float*) yp_;
+    const float* yt = (const float*) yt_;
+    int match_cnt = 0;
+    for (int i = 0; i < M; i++)
+        if ((yp[i] >= threshold) == yt[i])
+            match_cnt++;
+    return (float) match_cnt;
+}

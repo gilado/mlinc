@@ -28,17 +28,22 @@ extern "C" {
  *
  * Parameters:
  *   units      - Number of cells (hidden size)
- *   activation - Can be one of "none", "sigmoid", "relu", "gelu", or "Softmax"
+ *   activation - Can be one of "none", "relu", "gelu", "sigmoid",
+ *                "BCEsigmoid", or "Softmax"
  *   use_bias   - If set add bias
  *
  * Returns:
  *   Pointer to a dense neural network
  *
  * Notes:
- *   - The neural network needs to be further intialized using dense_init()
+ *   - The neural network needs to be further initialized using dense_init()
  *     before it can be used.
- *   - Softmax is only supported with cross-entropy loss; the backward pass
- *     expects dy = y_pred - y_true. See d_softmax_xe() in activation.h
+ *   - Softmax is only supported with cross-entropy loss.
+ *   - BCEsigmoid is only supported with binary cross-entropy loss.
+ *   - For Softmax and BCEsigmoid, the backward pass expects the combined
+ *     activation and loss gradient (y_pred - y_true), including any
+ *     applicable scaling. The activation derivative is not applied
+ *     during the backward pass.
  */
 DENSE* dense_create(int units, char* activation, int use_bias);
 

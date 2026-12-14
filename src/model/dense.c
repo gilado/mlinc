@@ -15,17 +15,22 @@
  *
  * Parameters:
  *   units      - Number of cells (hidden size)
- *   activation - Can be one of "none", "sigmoid", "relu", "gelu", or "Softmax"
+ *   activation - Can be one of "none", "relu", "gelu", "sigmoid",
+ *                "BCEsigmoid", or "Softmax"
  *   use_bias   - If set add bias
  *
  * Returns:
  *   Pointer to a dense neural network
  *
  * Notes:
- *   - The neural network needs to be further intialized using dense_init()
+ *   - The neural network needs to be further initialized using dense_init()
  *     before it can be used.
- *   - Softmax is only supported with cross-entropy loss; the backward pass
- *     expects dy = y_pred - y_true. See d_softmax_xe() in activation.h
+ *   - Softmax is only supported with cross-entropy loss.
+ *   - BCEsigmoid is only supported with binary cross-entropy loss.
+ *   - For Softmax and BCEsigmoid, the backward pass expects the combined
+ *     activation and loss gradient (y_pred - y_true), including any
+ *     applicable scaling. The activation derivative is not applied
+ *     during the backward pass.
  */
 DENSE* dense_create(int units, char* activation, int use_bias)
 {
@@ -33,10 +38,11 @@ DENSE* dense_create(int units, char* activation, int use_bias)
     l->S = units;
     l->use_bias = (use_bias) ? 1 : 0;
     if (!strcasecmp("none",activation)) l->activation = 'n';
-    if (!strcasecmp("sigmoid",activation)) l->activation = 's';
     if (!strcasecmp("relu",activation)) l->activation = 'r';
     if (!strcasecmp("gelu",activation)) l->activation = 'g';
+    if (!strcasecmp("sigmoid",activation)) l->activation = 's';
     if (!strcasecmp("softmax",activation)) l->activation = 'S';
+    if (!strcasecmp("BCEsigmoid",activation)) l->activation = 'B';
     if (l->activation == 0) {
         freemem(l);
         fflush(stdout);
@@ -115,6 +121,8 @@ void dense_set_batch_size(DENSE* l, int batch_size)
  */
 void dense_free(DENSE* l)
 {
+    if (l == NULL)
+        return;
     freemem(l->h);
     freemem(l->z);
     freemem(l->Wx);
@@ -179,14 +187,21 @@ fArr2D dense_forward(DENSE* restrict l,
     if (l->use_bias)
         add_bias(l->h,l->b,cnt,l->S);
     switch (l->activation) {
-        case 's' : sigmoid(l->h,cnt,l->S); break;
-        case 'r' : relu(l->h,cnt,l->S); break;
+        case 's' :
+        case 'B' :
+            sigmoid(l->h,cnt,l->S);
+            break;
+        case 'r' :
+            relu(l->h,cnt,l->S);
+            break;
         case 'g' : 
             if (l->training)
                 fltcpy(l->z,l->h,cnt * l->S);
-             gelu(l->h,cnt,l->S);
-        break;
-        case 'S' : softmax(l->h,cnt,l->S); break;
+            gelu(l->h,cnt,l->S);
+            break;
+        case 'S' :
+            softmax(l->h,cnt,l->S);
+            break;
     }
     return l->h;
 }
@@ -229,7 +244,7 @@ void dense_backward(DENSE* restrict l,
         case 'g':
             d_gelu(dy,l->z,cnt,l->S);
             break;
-        /* Softmax intentionally excluded:
+        /* Softmax / BCEsigmoid intentionally excluded:
          * dy must already be (y_pred - y_true)
          */
     }

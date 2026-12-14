@@ -22,6 +22,28 @@ float cross_entropy_loss(const fArr2D yp_, const fArr2D yt_, int T, int K)
     return loss;
 }
 
+/* Calculates binary cross-entropy loss for a batch of predictions
+ * and corresponding binary labels.
+ * yp[T][K] - predicted probabilities
+ * yt[T][K] - corresponding binary labels (0 or 1)
+ * Returns the sum of binary cross-entropy loss over all T * K elements.
+ */
+float binary_cross_entropy_loss(const fArr2D yp_,
+                                const fArr2D yt_, int T, int K)
+{
+    typedef float (*ArrTK)[K];
+    const ArrTK yp = (const ArrTK) yp_;
+    const ArrTK yt = (const ArrTK) yt_;
+    float loss = 0.0f;
+    for (int i = 0; i < T; i++) {
+        for (int j = 0; j < K; j++) {
+            float p = yt[i][j] ? yp[i][j] : 1.0f - yp[i][j];
+            loss -= logf(fmaxf(p,1e-16f));
+        }
+    }
+    return loss;
+}
+
 /* Calculates cross-entropy loss for a batch of probability vectors
  * and correspoding class label indices.
  * yp[T][K] - array of T vectors, each having K class probabilites
@@ -151,13 +173,13 @@ void dLdy_sparse_cross_entropy_loss(const fArr2D yp_/*[T][K]*/,
 
     for (int i = 0; i < T; i++) {
         int y = (int) yt[i][0];
-        if (y <= 0 || y >= K) { /* PAD / out-of-range: unscored, zero grad */
-            for (int j = 0; j < K; j++)
-                dy[i][j] = 0;
-        }
-        else {
+        if (y > 0 && y < K) {
             for (int j = 0; j < K; j++)
                 dy[i][j] = (yp[i][j] - ((j == y) ? 1 : 0)) * scale;
+        }
+        else { /* PAD / out-of-range: unscored, zero grad */
+            for (int j = 0; j < K; j++)
+                dy[i][j] = 0;
         }
     }
 }

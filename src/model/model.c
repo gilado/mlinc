@@ -131,11 +131,13 @@ void model_add(MODEL* m, void* layer, const char* type)
 
 /* Prepares model for training.
  *
- * loss_func can be one of mean-square-error cross-entropy ctc negative-sampling
+ * loss_func can be one of mean-square-error cross-entropy binary-cross-entropy
+ * ctc negative-sampling. Binary cross-entropy requires a one-output
+ * BCEsigmoid dense layer and targets of 0 or 1.
  *
- * optimizer can be one of linear, adamw
+ * Optimizer can be one of (l)inear, (a)damw
  *
- * both optimizers incorporate weight decay; to disable, set it to 0 when
+ * Both optimizers incorporate weight decay; to disable, set it to 0 when
  * invoking model_fit().
  */
 void model_compile(MODEL* m, const char* loss_func, const char* optimizer)
@@ -148,6 +150,7 @@ void model_compile(MODEL* m, const char* loss_func, const char* optimizer)
     }
     if (!strcasecmp("mean-square-error",loss_func)) m->loss_func = 'm';
     if (!strcasecmp("cross-entropy",loss_func)) m->loss_func = 'c';
+    if (!strcasecmp("binary-cross-entropy",loss_func)) m->loss_func = 'B';
     if (!strcasecmp("ctc",loss_func)) m->loss_func = 'C';
     if (!strcasecmp("negative-sampling",loss_func)) m->loss_func = 'N';
     if (m->loss_func == 0) {
@@ -167,6 +170,16 @@ void model_compile(MODEL* m, const char* loss_func, const char* optimizer)
         fprintf(stderr,"model_compile: model does not have any layers\n");
         exit(-1);
     }
+    if (m->loss_func == 'B') {
+        LAYER* l = &m->layer[m->num_layers - 1];
+        if (l->type != 'd' || l->dense->S != 1 || l->dense->activation != 'B') {
+            fflush(stdout);
+            fprintf(stderr,"model_compile: binary cross-entropy requires "
+                           "a one-output BCEsigmoid dense layer\n");
+            exit(-1);
+        }
+    }
+
     m->compiled = 1;
     if (m->normalize) {
         int D = m->input_dim;
@@ -417,6 +430,11 @@ void model_fit(MODEL* m,
                     match_cnt += match_sum(yp[L - 1],yt,cnt,N);
                     dLdy_cross_entropy_loss(yp[L - 1],yt,dy[L - 1],cnt,N);
                 break;
+                case 'B':
+                    loss += binary_cross_entropy_loss(yp[L - 1],yt,cnt,N);
+                    match_cnt += binary_match_sum(yp[L - 1],yt,cnt,0.5);
+                    dLdy_cross_entropy_loss(yp[L - 1],yt,dy[L - 1],cnt,N);
+                break;
                 case 'C':
                     loss += ctc_loss(m->ctc,yp[L - 1],yt,cnt,N);
                     match_cnt += ctc_accuracy(m->ctc,yp[L - 1],yt,cnt,N);
@@ -483,6 +501,10 @@ void model_fit(MODEL* m,
                     case 'c':
                         v_loss += cross_entropy_loss(yp[L - 1],yt,cnt,N);
                         v_match_cnt += match_sum(yp[L - 1],yt,cnt,N);
+                    break;
+                    case 'B':
+                        v_loss += binary_cross_entropy_loss(yp[L - 1],yt,cnt,N);
+                        v_match_cnt += binary_match_sum(yp[L - 1],yt,cnt,0.5);
                     break;
                     case 'C':
                         v_loss += ctc_loss(m->ctc,yp[L - 1],yt,cnt,N);

@@ -54,10 +54,11 @@ extern "C" DENSE* dense_create(int units, char* activation, int use_bias)
     l->use_bias = use_bias ? 1 : 0;
 
     if (!strcasecmp("none",activation))    l->activation = 'n';
-    if (!strcasecmp("sigmoid",activation)) l->activation = 's';
     if (!strcasecmp("relu",activation))    l->activation = 'r';
     if (!strcasecmp("gelu",activation))    l->activation = 'g';
+    if (!strcasecmp("sigmoid",activation)) l->activation = 's';
     if (!strcasecmp("softmax",activation)) l->activation = 'S';
+    if (!strcasecmp("BCEsigmoid",activation)) l->activation = 'B';
 
     if (l->activation == 0) {
         freemem(l);
@@ -75,14 +76,14 @@ extern "C" void dense_init(DENSE* l, int input_dim, int batch_size, int training
     l->B = batch_size;
     l->training = training ? 1 : 0;
 
-    l->Wx = (fArr2D)cuallocmem(l->D,l->S,float);
-    l->h  = (fArr2D)cuallocmem(l->B,l->S,float);
+    l->Wx = (fArr2D) cuallocmem(l->D,l->S,float);
+    l->h  = (fArr2D) cuallocmem(l->B,l->S,float);
 
     if (l->training && l->activation == 'g')
-        l->z = (fArr2D)cuallocmem(l->B,l->S,float);
+        l->z = (fArr2D) cuallocmem(l->B,l->S,float);
 
     if (l->use_bias)
-        l->b = (fVec)cuallocmem(1,l->S,float);
+        l->b = (fVec) cuallocmem(1,l->S,float);
 
     int n = l->D * l->S;
     float scale = sqrt(2.0 / (l->D + l->S));
@@ -92,9 +93,9 @@ extern "C" void dense_init(DENSE* l, int input_dim, int batch_size, int training
     cufltcpy(l->Wx,w,n);
     freemem(w);
     if (l->training) {
-        l->gWx = (fArr2D)cuallocmem(l->D,l->S,float);
+        l->gWx = (fArr2D) cuallocmem(l->D,l->S,float);
         if (l->use_bias)
-            l->gb = (fVec)cuallocmem(1,l->S,float);
+            l->gb = (fVec) cuallocmem(1,l->S,float);
     }
 }
 
@@ -107,11 +108,11 @@ extern "C" void dense_set_batch_size(DENSE* l, int batch_size)
         l->B = batch_size;
 
         cufreemem(l->h);
-        l->h = (fArr2D)cuallocmem(l->B,l->S,float);
+        l->h = (fArr2D) cuallocmem(l->B,l->S,float);
 
         if (l->training && l->activation == 'g') {
             cufreemem(l->z);
-            l->z = (fArr2D)cuallocmem(l->B,l->S,float);
+            l->z = (fArr2D) cuallocmem(l->B,l->S,float);
         }
     }
     else {
@@ -123,20 +124,18 @@ extern "C" void dense_free(DENSE* l)
 {
     if (l == NULL)
         return;
-
     cufreemem(l->h);
     cufreemem(l->z);
     cufreemem(l->Wx);
     cufreemem(l->gWx);
     cufreemem(l->b);
     cufreemem(l->gb);
-
     freemem(l);
 }
 
 extern "C" void dense_reset(DENSE* l)
 {
-    (void)l;
+    (void) l;
 }
 
 extern "C" fArr2D dense_forward(DENSE* restrict l,
@@ -155,18 +154,19 @@ extern "C" fArr2D dense_forward(DENSE* restrict l,
     }
 
     switch (l->activation) {
-        case 's':
+        case 's' :
+        case 'B' :
             sigmoid(l->h,cnt,l->S);
             break;
-        case 'r':
+        case 'r' :
             relu(l->h,cnt,l->S);
             break;
-        case 'g':
+        case 'g' :
             if (l->training)
                 cufltcpy(l->z,l->h,cnt * l->S);
             gelu(l->h,cnt,l->S);
             break;
-        case 'S':
+        case 'S' :
             softmax(l->h,cnt,l->S);
             break;
     }
@@ -192,6 +192,9 @@ extern "C" void dense_backward(DENSE* restrict l,
         case 'g':
             d_gelu(dy,l->z,cnt,l->S);
             break;
+        /* Softmax / BCEsigmoid intentionally excluded:
+         * dy must already be (y_pred - y_true)
+         */
     }
 
     Tmatmul(l->gWx,X,dy,l->D,cnt,l->S);

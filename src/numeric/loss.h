@@ -16,6 +16,15 @@ extern "C" {
  */
 float cross_entropy_loss(const fArr2D yp_, const fArr2D yt_, int T, int K);
 
+/* Calculates binary cross-entropy loss for a batch of predictions
+ * and corresponding binary labels.
+ * yp[T][K] - predicted probabilities
+ * yt[T][K] - corresponding binary labels (0 or 1)
+ * Returns the sum of binary cross-entropy loss over all T * K elements.
+ */
+float binary_cross_entropy_loss(const fArr2D yp_,
+                                const fArr2D yt_, int T, int K);
+
 /* Calculates cross-entropy loss for a batch of probability vectors
  * and correspoding class label indices.
  * yp[T][K] - array of T vectors, each having K class probabilites

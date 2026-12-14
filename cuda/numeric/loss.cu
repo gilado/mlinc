@@ -51,6 +51,58 @@ extern "C" float cross_entropy_loss(const fArr2D yp_,
 }
 
 
+static __global__ void binary_cross_entropy_loss_kernel(const float* yp,
+                                                        const float* yt,
+                                                        float* loss,
+                                                        int n)
+{
+    extern __shared__ float tmp[];
+
+    int tid = threadIdx.x;
+    float sum = 0.0f;
+
+    for (int i = tid; i < n; i += blockDim.x) {
+        float p = yt[i] ? yp[i] : 1.0f - yp[i];
+        sum -= logf(fmaxf(p,1e-16f));
+    }
+
+    tmp[tid] = sum;
+    __syncthreads();
+
+    for (int s = blockDim.x / 2; s > 0; s >>= 1) {
+        if (tid < s)
+            tmp[tid] += tmp[tid + s];
+        __syncthreads();
+    }
+
+    if (tid == 0)
+        *loss = tmp[0];
+}
+
+/* Calculates binary cross-entropy loss for a batch of predictions
+ * and corresponding binary labels.
+ * yp[T][K] - predicted probabilities
+ * yt[T][K] - corresponding binary labels (0 or 1)
+ * Returns the sum of binary cross-entropy loss over all T * K elements.
+ */
+extern "C" float binary_cross_entropy_loss(const fArr2D yp_,
+                                           const fArr2D yt_,
+                                           int T, int K)
+{
+    float* dloss;
+    float loss;
+    int shm = THDCNT * sizeof(float);
+
+    cudaMalloc(&dloss,sizeof(float));
+    binary_cross_entropy_loss_kernel<<<1,THDCNT,shm,cuda_stream()>>>(
+        (const float*) yp_,(const float*) yt_,dloss,T * K);
+    cudaMemcpy(&loss,dloss,sizeof(float),cudaMemcpyDeviceToHost);
+    cudaFree(dloss);
+
+    return loss;
+}
+
+
 static __global__ void sparse_cross_entropy_loss_kernel(const float* yp,
                                                         const float* yt,
                                                         float* loss,

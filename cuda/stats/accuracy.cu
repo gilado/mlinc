@@ -186,3 +186,59 @@ float match_sum(const fArr2D yp_/*[M][K]*/,
 
     return (float) match_cnt;
 }
+
+static __global__ void binary_match_sum_kernel(const float* yp, const float* yt,
+                                               int M, float threshold,
+                                               int* match_cnt)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < M) {
+        int pred = (yp[i] >= threshold) ? 1 : 0;
+        if (pred == yt[i])
+            atomicAdd(match_cnt,1);
+    }
+}
+
+/* Calculates the accuracy factor between predicted classes and true labels.
+ *
+ * This function calculates the numerator of the accuracy factor between M
+ * predicted binary classes and M true labels. The result is a value between
+ * 0 and M, where 0 indicates no match and M indicates a perfect match.
+ *
+ * Parameters:
+ *   yp    - Predicted probabilities vector of size M, passed as [M][1] array
+ *   yt     - True binary labels vector of size M, passed as [M][1] array
+ *   M      - Number of samples
+ *   threshold - Probability threshold for predicting class 1 (typically 0.5)
+ *
+ * Note:
+ *   Predicted probabilities greater than or equal to threshold are
+ *   classified as 1, and all others as 0.
+ *   This function assumes all values of yt are either 0 or 1.
+ *   It does not check all values of yt to ensure that is the case.
+ *
+ * Returns:
+ *   Accuracy factor numerator value
+ */
+float binary_match_sum(const fArr2D yp_/*[M][1]*/,
+                       const fArr2D yt_/*[M][1]*/,
+                       int M, float threshold)
+{
+    int* d_match_cnt;
+    cudaMalloc((void**)&d_match_cnt,sizeof(int));
+    cudaMemset(d_match_cnt,0,sizeof(int));
+
+    int threads = THDCNT;
+    int blocks = (M + threads - 1) / threads;
+    const float* yp = (const float*) yp_;
+    const float* yt = (const float*) yt_;
+
+    binary_match_sum_kernel<<<blocks,threads,0,cuda_stream()>>>(
+                                    yp,yt,M,threshold,d_match_cnt);
+
+    int match_cnt;
+    cudaMemcpy(&match_cnt,d_match_cnt,sizeof(int),cudaMemcpyDeviceToHost);
+    cudaFree(d_match_cnt);
+
+    return (float) match_cnt;
+}

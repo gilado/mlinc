@@ -16,7 +16,7 @@ typedef struct model_s {
     int input_dim;  /* Input vectors dimension                    */
     int output_dim; /* Output vectors dimension (last layer size) */
     int target_dim; /* == output_dim, or 1 for (n)egsample        */
-    char loss_func; /* (m)se (c)ross-entropy (C)tc (N)egative-sampling */
+    char loss_func; /* Loss function indicator, see below         */
     CTC* ctc;       /* For ctc loss                               */
     char optimizer; /* (l)inear (a)damw                           */
     int update_cnt; /* For adamw optimizer                        */
@@ -26,6 +26,9 @@ typedef struct model_s {
     int compiled;   /* If not zero, it is already compiled        */
     int final;      /* If zero, can be further trained            */
 } MODEL;
+/* loss_func value is a single character denoting:
+ * (m)se (c)ross-entropy, (B)inary-cross-entropy, (C)tc, (N)egative-sampling
+ */
 
 /* Creates a container for multi layer neural network.
  * num_layers specifies the number of layers
@@ -58,11 +61,13 @@ void model_add(MODEL* m, void* layer, const char* type);
 
 /* Prepares model for training. 
  *
- * loss_func can be one of mean-square-error cross-entropy ctc negative-sampling
+ * loss_func can be one of mean-square-error cross-entropy binary-cross-entropy
+ * ctc negative-sampling. Binary cross-entropy requires a one-output
+ * BCEsigmoid dense layer and targets of 0 or 1.
  *
- * optimizer can be one of linear (a)damw
+ * Optimizer can be one of (l)inear (a)damw
  *
- * both optimizers incorporate weight decay; to disable, set it to 0 when
+ * Both optimizers incorporate weight decay; to disable, set it to 0 when
  * invoking model_fit().
  */
 void model_compile(MODEL* m, const char* loss_func, const char* optimizer);
