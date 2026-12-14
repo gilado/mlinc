@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <time.h>
+#include <string.h>
 #include "mem.h"
 #include "random.h"
 #include "array.h"
@@ -788,6 +789,10 @@ void test_addnorm_normalized(ADDNORM* l)
     float X2[B][D];
     float Y[B][D];
 
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
+
     /* gamma=1, beta=0 from init, so output equals the normalized sum */
     for (int i = 0; i < B; i++)
         for (int j = 0; j < D; j++) {
@@ -795,7 +800,10 @@ void test_addnorm_normalized(ADDNORM* l)
             X2[i][j] = urand(-2.0f,2.0f);
         }
 
-    addnorm_forward(l,X1,X2,Y);
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y,ny,sizeof(Y));
 
     for (int i = 0; i < B; i++) {
         float mean = 0;
@@ -818,6 +826,10 @@ void test_addnorm_normalized(ADDNORM* l)
         }
     }
 
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
+
     printf("PASS\n");
 }
 
@@ -833,31 +845,45 @@ void test_addnorm_affine(ADDNORM* l)
     float X2[B][D];
     float Y[B][D];
 
-    typedef float (*ArrBD)[D];
-    ArrBD xn = (ArrBD) l->xn;
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
 
+    float xn[B][D];
+
+    float gamma[D],beta[D];
     for (int j = 0; j < D; j++) {
-        l->gamma[j] = urand(0.5f,1.5f);
-        l->beta[j]  = urand(-0.5f,0.5f);
+        gamma[j] = urand(0.5f,1.5f);
+        beta[j]  = urand(-0.5f,0.5f);
     }
+    nnmemcpy(l->gamma,gamma,sizeof(gamma));
+    nnmemcpy(l->beta,beta,sizeof(beta));
     for (int i = 0; i < B; i++)
         for (int j = 0; j < D; j++) {
             X1[i][j] = urand(-1.0f,1.0f);
             X2[i][j] = urand(-1.0f,1.0f);
         }
 
-    addnorm_forward(l,X1,X2,Y);
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y,ny,sizeof(Y));
+    nnmemcpy(xn,l->xn,sizeof(xn));
 
     /* y must equal gamma*xn + beta */
     for (int i = 0; i < B; i++) {
         for (int j = 0; j < D; j++) {
-            float expect = l->gamma[j] * xn[i][j] + l->beta[j];
+            float expect = gamma[j] * xn[i][j] + beta[j];
             if (fabsf(Y[i][j] - expect) > TOL) {
                 printf("FAIL: Y[%d][%d]=%g expected %g\n",i,j,Y[i][j],expect);
                 exit(1);
             }
         }
     }
+
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
 
     printf("PASS\n");
 }
@@ -877,10 +903,17 @@ void test_addnorm_sum_dependence(ADDNORM* l)
     float Y1[B][D];
     float Y2[B][D];
 
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
+
+    float gamma[D],beta[D];
     for (int j = 0; j < D; j++) {
-        l->gamma[j] = urand(0.5f,1.5f);
-        l->beta[j]  = urand(-0.5f,0.5f);
+        gamma[j] = urand(0.5f,1.5f);
+        beta[j]  = urand(-0.5f,0.5f);
     }
+    nnmemcpy(l->gamma,gamma,sizeof(gamma));
+    nnmemcpy(l->beta,beta,sizeof(beta));
     for (int i = 0; i < B; i++)
         for (int j = 0; j < D; j++) {
             X1[i][j] = urand(-1.0f,1.0f);
@@ -889,8 +922,14 @@ void test_addnorm_sum_dependence(ADDNORM* l)
             Z[i][j]  = 0.0f;
         }
 
-    addnorm_forward(l,X1,X2,Y1);
-    addnorm_forward(l,S, Z, Y2);
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y1,ny,sizeof(Y1));
+    nnmemcpy(nx1,S,sizeof(S));
+    nnmemcpy(nx2,Z,sizeof(Z));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y2,ny,sizeof(Y2));
 
     for (int i = 0; i < B; i++)
         for (int j = 0; j < D; j++)
@@ -898,6 +937,10 @@ void test_addnorm_sum_dependence(ADDNORM* l)
                 printf("FAIL: Y1[%d][%d]=%g Y2=%g differ\n",i,j,Y1[i][j],Y2[i][j]);
                 exit(1);
             }
+
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
 
     printf("PASS\n");
 }
@@ -917,13 +960,23 @@ void test_addnorm_grad_invariants(ADDNORM* l)
     float dg[D];
     float db[D];
 
-    typedef float (*ArrBD)[D];
-    ArrBD xn = (ArrBD) l->xn;
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
+    fArr2D ndy = nnallocmem(B,D,float);
+    fArr2D ndx = nnallocmem(B,D,float);
+    fVec ndg = nnallocmem(1,D,float);
+    fVec ndb = nnallocmem(1,D,float);
 
+    float xn[B][D];
+
+    float gamma[D],beta[D];
     for (int j = 0; j < D; j++) {
-        l->gamma[j] = urand(0.5f,1.5f);
-        l->beta[j]  = urand(-0.5f,0.5f);
+        gamma[j] = urand(0.5f,1.5f);
+        beta[j]  = urand(-0.5f,0.5f);
     }
+    nnmemcpy(l->gamma,gamma,sizeof(gamma));
+    nnmemcpy(l->beta,beta,sizeof(beta));
     for (int i = 0; i < B; i++) {
         for (int j = 0; j < D; j++) {
             X1[i][j] = urand(-1.0f,1.0f);
@@ -932,8 +985,16 @@ void test_addnorm_grad_invariants(ADDNORM* l)
         }
     }
 
-    addnorm_forward(l,X1,X2,Y);
-    addnorm_backward(l,dY,dX,dg,db);
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y,ny,sizeof(Y));
+    nnmemcpy(xn,l->xn,sizeof(xn));
+    nnmemcpy(ndy,dY,sizeof(dY));
+    addnorm_backward(l,ndy,ndx,ndg,ndb);
+    nnmemcpy(dX,ndx,sizeof(dX));
+    nnmemcpy(dg,ndg,sizeof(dg));
+    nnmemcpy(db,ndb,sizeof(db));
 
     /* Normalization Jacobian: sum(dx)=0 and sum(dx*xn)=0 over each row */
     for (int i = 0; i < B; i++) {
@@ -953,6 +1014,14 @@ void test_addnorm_grad_invariants(ADDNORM* l)
         }
     }
 
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
+    nnfreemem(ndy);
+    nnfreemem(ndx);
+    nnfreemem(ndg);
+    nnfreemem(ndb);
+
     printf("PASS\n");
 }
 
@@ -971,6 +1040,14 @@ void test_addnorm_idempotent(ADDNORM* l)
     float dg1[D],db1[D];
     float dg2[D],db2[D];
 
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
+    fArr2D ndy = nnallocmem(B,D,float);
+    fArr2D ndx = nnallocmem(B,D,float);
+    fVec ndg = nnallocmem(1,D,float);
+    fVec ndb = nnallocmem(1,D,float);
+
     for (int i = 0; i < B; i++) {
         for (int j = 0; j < D; j++) {
             X1[i][j] = urand(-1.0f,1.0f);
@@ -979,9 +1056,20 @@ void test_addnorm_idempotent(ADDNORM* l)
         }
     }
 
-    addnorm_forward(l,X1,X2,Y);
-    addnorm_backward(l,dY,dX,dg1,db1);
-    addnorm_backward(l,dY,dX,dg2,db2);   /* must clear, not accumulate */
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y,ny,sizeof(Y));
+    nnmemcpy(ndy,dY,sizeof(dY));
+    addnorm_backward(l,ndy,ndx,ndg,ndb);
+    nnmemcpy(dX,ndx,sizeof(dX));
+    nnmemcpy(dg1,ndg,sizeof(dg1));
+    nnmemcpy(db1,ndb,sizeof(db1));
+    nnmemcpy(ndy,dY,sizeof(dY));
+    addnorm_backward(l,ndy,ndx,ndg,ndb);
+    nnmemcpy(dX,ndx,sizeof(dX));
+    nnmemcpy(dg2,ndg,sizeof(dg2));
+    nnmemcpy(db2,ndb,sizeof(db2));   /* must clear, not accumulate */
 
     for (int j = 0; j < D; j++) {
         if (fabsf(dg1[j] - dg2[j]) > TOL || fabsf(db1[j] - db2[j]) > TOL) {
@@ -989,6 +1077,14 @@ void test_addnorm_idempotent(ADDNORM* l)
             exit(1);
         }
     }
+
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
+    nnfreemem(ndy);
+    nnfreemem(ndx);
+    nnfreemem(ndg);
+    nnfreemem(ndb);
 
     printf("PASS\n");
 }
@@ -1004,17 +1100,27 @@ void test_addnorm_constant(ADDNORM* l)
     float X2[B][D];
     float Y[B][D];
 
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
+
+    float gamma[D],beta[D];
     for (int j = 0; j < D; j++) {
-        l->gamma[j] = 1.0f;
-        l->beta[j]  = 0.25f;
+        gamma[j] = 1.0f;
+        beta[j]  = 0.25f;
     }
+    nnmemcpy(l->gamma,gamma,sizeof(gamma));
+    nnmemcpy(l->beta,beta,sizeof(beta));
     for (int i = 0; i < B; i++)
         for (int j = 0; j < D; j++) {
             X1[i][j] = 1.5f;
             X2[i][j] = 1.64f;   /* constant sum per row */
         }
 
-    addnorm_forward(l,X1,X2,Y);
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y,ny,sizeof(Y));
 
     for (int i = 0; i < B; i++) {
         for (int j = 0; j < D; j++) {
@@ -1029,16 +1135,24 @@ void test_addnorm_constant(ADDNORM* l)
         }
     }
 
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
+
     printf("PASS\n");
 }
 
-float addnorm_loss(ADDNORM* l, fArr2D x1, fArr2D x2, fArr2D A_)
+float addnorm_loss(ADDNORM* l, fArr2D x1, fArr2D x2, fArr2D A_,
+                   fArr2D nx1, fArr2D nx2, fArr2D ny)
 {
     int B = l->B;
     int D = l->D;
 
     float Y[B][D];
-    addnorm_forward(l,x1,x2,Y);
+    nnmemcpy(nx1,x1,sizeof(Y));
+    nnmemcpy(nx2,x2,sizeof(Y));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y,ny,sizeof(Y));
 
     typedef float (*ArrBD)[D];
     ArrBD A = (ArrBD) A_;
@@ -1067,10 +1181,21 @@ void test_addnorm_finite_diff(ADDNORM* l)
     float dg[D];
     float db[D];
 
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
+    fArr2D ndy = nnallocmem(B,D,float);
+    fArr2D ndx = nnallocmem(B,D,float);
+    fVec ndg = nnallocmem(1,D,float);
+    fVec ndb = nnallocmem(1,D,float);
+
+    float gamma[D],beta[D];
     for (int j = 0; j < D; j++) {
-        l->gamma[j] = urand(0.5f,1.5f);
-        l->beta[j]  = urand(-0.5f,0.5f);
+        gamma[j] = urand(0.5f,1.5f);
+        beta[j]  = urand(-0.5f,0.5f);
     }
+    nnmemcpy(l->gamma,gamma,sizeof(gamma));
+    nnmemcpy(l->beta,beta,sizeof(beta));
     for (int i = 0; i < B; i++) {
         for (int j = 0; j < D; j++) {
             X1[i][j] = urand(-1.0f,1.0f);
@@ -1080,8 +1205,15 @@ void test_addnorm_finite_diff(ADDNORM* l)
         }
     }
 
-    addnorm_forward(l,X1,X2,Y);
-    addnorm_backward(l,dY,dX,dg,db);
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(l,nx1,nx2,ny);
+    nnmemcpy(Y,ny,sizeof(Y));
+    nnmemcpy(ndy,dY,sizeof(dY));
+    addnorm_backward(l,ndy,ndx,ndg,ndb);
+    nnmemcpy(dX,ndx,sizeof(dX));
+    nnmemcpy(dg,ndg,sizeof(dg));
+    nnmemcpy(db,ndb,sizeof(db));
 
     /* dx is the gradient for BOTH x1 and x2; check against each */
     for (int i = 0; i < B; i++) {
@@ -1091,9 +1223,9 @@ void test_addnorm_finite_diff(ADDNORM* l)
             {   /* perturb x1 */
                 float old = X1[i][j];
                 X1[i][j] = old + EPS;
-                float Lp = addnorm_loss(l,X1,X2,A);
+                float Lp = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
                 X1[i][j] = old - EPS;
-                float Ln = addnorm_loss(l,X1,X2,A);
+                float Ln = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
                 X1[i][j] = old;
 
                 float num = (Lp - Ln) / (2 * EPS);
@@ -1105,9 +1237,9 @@ void test_addnorm_finite_diff(ADDNORM* l)
             {   /* perturb x2 */
                 float old = X2[i][j];
                 X2[i][j] = old + EPS;
-                float Lp = addnorm_loss(l,X1,X2,A);
+                float Lp = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
                 X2[i][j] = old - EPS;
-                float Ln = addnorm_loss(l,X1,X2,A);
+                float Ln = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
                 X2[i][j] = old;
 
                 float num = (Lp - Ln) / (2 * EPS);
@@ -1121,12 +1253,15 @@ void test_addnorm_finite_diff(ADDNORM* l)
 
     /* Check dgamma */
     for (int j = 0; j < D; j++) {
-        float old = l->gamma[j];
-        l->gamma[j] = old + EPS;
-        float Lp = addnorm_loss(l,X1,X2,A);
-        l->gamma[j] = old - EPS;
-        float Ln = addnorm_loss(l,X1,X2,A);
-        l->gamma[j] = old;
+        float old = gamma[j];
+        gamma[j] = old + EPS;
+        nnmemcpy(l->gamma + j,gamma + j,sizeof(float));
+        float Lp = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
+        gamma[j] = old - EPS;
+        nnmemcpy(l->gamma + j,gamma + j,sizeof(float));
+        float Ln = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
+        gamma[j] = old;
+        nnmemcpy(l->gamma + j,gamma + j,sizeof(float));
 
         float num = (Lp - Ln) / (2 * EPS);
         float ana = dg[j];
@@ -1138,12 +1273,15 @@ void test_addnorm_finite_diff(ADDNORM* l)
 
     /* Check dbeta */
     for (int j = 0; j < D; j++) {
-        float old = l->beta[j];
-        l->beta[j] = old + EPS;
-        float Lp = addnorm_loss(l,X1,X2,A);
-        l->beta[j] = old - EPS;
-        float Ln = addnorm_loss(l,X1,X2,A);
-        l->beta[j] = old;
+        float old = beta[j];
+        beta[j] = old + EPS;
+        nnmemcpy(l->beta + j,beta + j,sizeof(float));
+        float Lp = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
+        beta[j] = old - EPS;
+        nnmemcpy(l->beta + j,beta + j,sizeof(float));
+        float Ln = addnorm_loss(l,X1,X2,A,nx1,nx2,ny);
+        beta[j] = old;
+        nnmemcpy(l->beta + j,beta + j,sizeof(float));
 
         float num = (Lp - Ln) / (2 * EPS);
         float ana = db[j];
@@ -1152,6 +1290,14 @@ void test_addnorm_finite_diff(ADDNORM* l)
             exit(1);
         }
     }
+
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
+    nnfreemem(ndy);
+    nnfreemem(ndx);
+    nnfreemem(ndg);
+    nnfreemem(ndb);
 
     printf("PASS\n");
 }
@@ -1175,6 +1321,14 @@ void test_addnorm_equivalence(void)
     float dgA[D],dbA[D];
     float dgL[D],dbL[D];
 
+    fArr2D nx1 = nnallocmem(B,D,float);
+    fArr2D nx2 = nnallocmem(B,D,float);
+    fArr2D ny = nnallocmem(B,D,float);
+    fArr2D ndy = nnallocmem(B,D,float);
+    fArr2D ndx = nnallocmem(B,D,float);
+    fVec ndg = nnallocmem(1,D,float);
+    fVec ndb = nnallocmem(1,D,float);
+
     for (int i = 0; i < B; i++)
         for (int j = 0; j < D; j++) {
             X1[i][j] = urand(-1.0f,1.0f);
@@ -1192,13 +1346,21 @@ void test_addnorm_equivalence(void)
     for (int j = 0; j < D; j++) {
         float g = urand(0.5f,1.5f);
         float b = urand(-0.5f,0.5f);
-        an->gamma[j] = g; an->beta[j] = b;
         ln->gamma[j] = g; ln->beta[j] = b;
     }
 
-    addnorm_forward(an,X1,X2,YA);
+    nnmemcpy(an->gamma,ln->gamma,D * sizeof(float));
+    nnmemcpy(an->beta,ln->beta,D * sizeof(float));
+    nnmemcpy(nx1,X1,sizeof(X1));
+    nnmemcpy(nx2,X2,sizeof(X2));
+    addnorm_forward(an,nx1,nx2,ny);
+    nnmemcpy(YA,ny,sizeof(YA));
     lyrnorm_forward(ln,S,YL);
-    addnorm_backward(an,dY,dXA,dgA,dbA);
+    nnmemcpy(ndy,dY,sizeof(dY));
+    addnorm_backward(an,ndy,ndx,ndg,ndb);
+    nnmemcpy(dXA,ndx,sizeof(dXA));
+    nnmemcpy(dgA,ndg,sizeof(dgA));
+    nnmemcpy(dbA,ndb,sizeof(dbA));
     lyrnorm_backward(ln,dY,dXL,dgL,dbL);
 
     for (int i = 0; i < B; i++)
@@ -1223,6 +1385,14 @@ void test_addnorm_equivalence(void)
             exit(1);
         }
     }
+
+    nnfreemem(nx1);
+    nnfreemem(nx2);
+    nnfreemem(ny);
+    nnfreemem(ndy);
+    nnfreemem(ndx);
+    nnfreemem(ndg);
+    nnfreemem(ndb);
 
     addnorm_free(an);
     lyrnorm_free(ln);
