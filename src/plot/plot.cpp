@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <math.h>
 #include "matplotlibcpp.h"
+#include "matplotlibcpp_ext.h"
 
 extern "C" 
 void ctrlc(int sig) 
@@ -32,17 +33,20 @@ namespace plt = matplotlibcpp;
  *   v_losses      - Array of validation losses.
  *   v_accuracies  - Array of validation accuracies.
  *   title         - Title of the plot.
+ *   wintitle      - Title of the window containing the graphs
  */
 #ifdef USE_DOUBLE
 extern "C" 
 void plot_graph(double* x_, double* yp_, double* yt_, int len, 
                 int nepochs, double* losses_, double* accuracies_, 
-                double* v_losses_, double* v_accuracies_, const char* title) 
+                double* v_losses_, double* v_accuracies_,
+                const char* title, const char* wintitle) 
 #else
 extern "C" 
 void plot_graph(float* x_, float* yp_, float* yt_, int len, 
                 int nepochs, float* losses_, float* accuracies_, 
-                float* v_losses_, float* v_accuracies_, const char* title) 
+                float* v_losses_, float* v_accuracies_,
+                const char* title, const char* wintitle) 
 #endif
 {
     signal(SIGINT, ctrlc); /* matplotcpp hijacks this */
@@ -55,6 +59,8 @@ void plot_graph(float* x_, float* yp_, float* yt_, int len,
     for (int i = 0; i < nepochs; i++) epochs_[i] = i + 1; 
     std::vector<double> epochs(epochs_,epochs_ + nepochs);
     plt::figure_size(num_plots * 300,400);
+    if (wintitle != NULL)
+        plt::set_window_title(wintitle);
 
     plt::subplot(1,num_plots,1);
     plt::plot(x, yt,{{"label", "Actual"}});
@@ -116,19 +122,20 @@ void plot_graph(float* x_, float* yp_, float* yt_, int len,
  *   title         - Title of the plot.
  *   mode          - Display mode for confusion matrix cells ('numbers',
  *                   'circles', 'both').
+ *   wintitle      - Title of the window containing the graphs
  */
 #ifdef USE_DOUBLE
 extern "C"
 void plot_cm(const int* cm_/*[nc][nc]*/, int nc, const char** clsnames/*[nc]*/,
              int nepochs, double* losses_, double* accuracies_, 
              double* v_losses_, double* v_accuracies_,
-             const char* title, const char* mode)
+             const char* title, const char* mode, const char* wintitle)
 #else
 extern "C"
 void plot_cm(const int* cm_/*[nc][nc]*/, int nc, const char** clsnames/*[nc]*/,
              int nepochs, float* losses_, float* accuracies_, 
              float* v_losses_, float* v_accuracies_,
-             const char* title, const char* mode)
+             const char* title, const char* mode, const char* wintitle)
 #endif
 {
     int txt = !strcasecmp(mode,"numbers") || !strcasecmp(mode,"both");
@@ -148,6 +155,8 @@ void plot_cm(const int* cm_/*[nc][nc]*/, int nc, const char** clsnames/*[nc]*/,
     plt::figure_size(num_plots * 300,400);
     plt::subplot(1,num_plots,1);
     plt::title(title);
+    if (wintitle != NULL)
+        plt::set_window_title(wintitle);
         
     int cls[nc];
     for (int i = 0; i < nc; i++)
@@ -233,23 +242,26 @@ void plot_cm(const int* cm_/*[nc][nc]*/, int nc, const char** clsnames/*[nc]*/,
  *   class_names   - Array of class names (length of n_classes)
  *   point_size    - Size of the points in the plot.
  *   title         - Title of the plot.
+ *   wintitle      - Title of the window containing the graphs
  */
 #ifdef USE_DOUBLE
 extern "C" 
 void plot_pca(double x[][2], int* y, int len, 
               int n_classes, const char** class_names, 
-              float point_size, const char* title)
+              float point_size, const char* title, const char* wintitle)
 #else
 extern "C" 
 void plot_pca(float x[][2], int* y, int len, 
               int n_classes, const char** class_names, 
-              float point_size, const char* title)
+              float point_size, const char* title, const char* wintitle)
 #endif
 {
     signal(SIGINT, ctrlc); /* matplotcpp hijacks this */
     printf("Plotting results - close plot window to continue\n");
 
-    plt::figure_size(800, 600);
+    plt::figure_size(800,600);
+    if (wintitle != NULL)
+        plt::set_window_title(wintitle);
 
     for (int i = 0; i < n_classes; i++) {
         std::vector<double> x1, x2;
@@ -276,20 +288,34 @@ void plot_pca(float x[][2], int* y, int len,
     signal(SIGINT, ctrlc); /* matplotcpp hijacks this */
 }
 
+/* plot_embeddings: Plots a graph of the given embeddings.
+ * 
+ * Parameters:
+ *   x             - 2D array of embeddings, shape [len][2].
+ *   n_embeddings  - Number of embeddings.
+ *   names         - Array of embedding names (length len)
+ *   point_size    - Size of the points in the plot.
+ *   title         - Title of the plot.
+ *   wintitle      - Title of the window containing the graphs
+ */
 #ifdef USE_DOUBLE
 extern "C" 
-void plot_embeddings(double x[][2], int n_embeddings, 
-                     const char** names, const char* title)
+void plot_embeddings(double x[][2],
+                     int n_embeddings, const char** names,
+                     const char* title, const char* wintitle)
 #else
 extern "C" 
-void plot_embeddings(float x[][2], int n_embeddings, 
-                     const char** names, const char* title)
+void plot_embeddings(float x[][2],
+                     int n_embeddings, const char** names,
+                     const char* title, const char* wintitle)
 #endif
 {
     signal(SIGINT, ctrlc); /* matplotcpp hijacks this */
     printf("Plotting results - close plot window to continue\n");
 
     plt::figure_size(800, 800);
+    if (wintitle != NULL)
+        plt::set_window_title(wintitle);
 
     for (int i = 0; i < n_embeddings; i++) {
         std::vector<double> xs = {0, x[i][0]};

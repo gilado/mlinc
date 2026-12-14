@@ -380,7 +380,8 @@ int har_lstm_dense_classification(const char* loadmodel, const char* storemodel,
         #include "../plot/plot.h"
         char* title = "Confusion Matrix";
         plot_cm(cm,N,har_class_names,
-                epochs,losses,accuracies,v_losses,v_accuracies,title,"both"); 
+                epochs,losses,accuracies,v_losses,v_accuracies,
+                title,"both"," Human Activity Recordings"); 
     }
 #else
     (void) accuracies;

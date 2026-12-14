@@ -458,7 +458,8 @@ int timit_lstm_dense_classification(
         #include "../plot/plot.h"
         char* title = "Confusion Matrix";
         plot_cm(cm,nc,reduced_phoneme_names,
-               epochs,losses,accuracies,v_losses,v_accuracies,title,"circles");
+                epochs,losses,accuracies,v_losses,v_accuracies,
+                title,"circles","TIMIT phonemes");
     }
 #else
     (void) accuracies;

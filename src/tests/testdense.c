@@ -127,7 +127,7 @@ int test_dense(const float range[3], const int layers[], int layers_cnt,
         for (int i = 0; i < M; i++)
             x[i] = X[i][0];
         plot_graph(x,(float*)y,(float*)yt,M,
-                   epochs,losses,NULL,NULL,NULL,title);
+                   epochs,losses,NULL,NULL,NULL,title,"testdense");
     }
 #else
     (void) losses;

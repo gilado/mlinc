@@ -38,7 +38,7 @@ int main(int argc, char** argv)
     {
         #include "../plot/plot.h"
         plot_pca(r,y,nsamples,nclasses,iris_class_names,30.0,
-                                             "PCA using SVD of Iris Dataset");
+                 "PCA using SVD of Iris Dataset","testpca");
     }
 #else
     (void) nclasses;

@@ -11,6 +11,7 @@
 #include "model.h"
 #include "irisfile.h"
 #include "modelio.h"
+#include "accuracy.h"
 
 /* Trains a Multi Layer Perceptron to predict
  * the values of f(x) = (x**2 + 10* sin(x))
@@ -23,11 +24,11 @@
  * range[1] - highest input (x) value (exclusive)
  * range[2] - increment between x values
  */
-int test_dense_regression(const float range[3], 
+int test_dense_regression(const float range[3],
                           const int layers[], int layers_cnt, char* optimizer,
                           float learning_rate, float weight_decay, int epochs)
-{   
-    #undef f 
+{  
+    #undef f
     #define f(x) (pow(x,2) + 10.0 * sin(x))
     char* title = "f(x) = x**2 + 10* sin(x)";
     printf("\n\nTrains a Multi Layer Perceptron to predict "
@@ -50,10 +51,10 @@ int test_dense_regression(const float range[3],
     }
     /* Create Model (single batch of all samples) */
     MODEL* m = model_create(L,M,D,1); /* normalize */
-    model_add(m,dense_create(layers[0],"relu",1),"dense"); 
+    model_add(m,dense_create(layers[0],"relu",1),"dense");
     for (int i = 1; i < L - 1; i++)
         model_add(m,dense_create(layers[i],"relu",1),"dense");
-    model_add(m,dense_create(N,"none",1),"dense"); 
+    model_add(m,dense_create(N,"none",1),"dense");
 
     model_compile(m,"mean-square-error",optimizer);
 
@@ -68,7 +69,7 @@ int test_dense_regression(const float range[3],
               "shuffle=0 final=1 verbose=1");
 
     model_predict(m,X,y,M);
-    
+   
     printf("\n");
 
 #ifdef HAS_PLOT
@@ -78,7 +79,8 @@ int test_dense_regression(const float range[3],
         for (int i = 0; i < M; i++)
             x[i] = X[i][0];
         plot_graph(x,(float*)y,(float*)yt,M,
-                   epochs,losses,accuracies,NULL,NULL,title);
+                   epochs,losses,accuracies,NULL,NULL,title,
+                   "Trains a Multi Layer Perceptron");
     }
 #else
     (void) accuracies;
@@ -99,7 +101,7 @@ int test_dense_regression(const float range[3],
     return 0;
 }
 
-/* Trains a Multi Layer LSTM to predict 
+/* Trains a Multi Layer LSTM to predict
  * the values of f(x) = 0.6 * (sin(x) + 0.4 * sin(1.6 + 1.5 * x))
  *
  * layers array contains the size of each layer. One additional output layer
@@ -110,16 +112,16 @@ int test_dense_regression(const float range[3],
  * range[1] - highest input (x) value (exclusive)
  * range[2] - increment between x values
  */
-int test_lstm_regression(const float range[3], 
+int test_lstm_regression(const float range[3],
                          const int layers[], int layers_cnt, char* optimizer,
                          float learning_rate, float weight_decay, int epochs)
-{    
-    #undef f 
+{   
+    #undef f
     #define f(x) (0.6 * (sin(x) + 0.4 * sin(1.6 + 1.5 * x)))
     char* title = "f(x) = 0.6 * (sin(x) + 0.4 * sin(1.6 + 1.5 * x))";
     printf("\n\nTrains a Multi Layer LSTM to predict "
            "the values of the function \n    %s\n\n",title);
-    
+   
     const int L = layers_cnt + 1;
     const int M = (int) ((range[1] - range[0]) / range[2] + 0.5);
     printf("%d layers (including output layer), %d input samples\n",L,M);
@@ -140,7 +142,7 @@ int test_lstm_regression(const float range[3],
     model_add(m,lstm_create(layers[0],1,1),"lstm");
     for (int i = 1; i < L - 1; i++)
         model_add(m,lstm_create(layers[i],1,1),"lstm");
-    model_add(m,lstm_create(N,1,1),"lstm"); 
+    model_add(m,lstm_create(N,1,1),"lstm");
 
     model_compile(m,"mean-square-error",optimizer);
 
@@ -165,7 +167,8 @@ int test_lstm_regression(const float range[3],
         for (int i = 0; i < M; i++)
             x[i] = X[i][0];
         plot_graph(x,(float*)y,(float*)yt,M,
-                   epochs,losses,accuracies,NULL,NULL,title);
+                   epochs,losses,accuracies,NULL,NULL,title,
+                   "Trains a Multi Layer LSTM");
     }
 #else
     (void) accuracies;
@@ -186,30 +189,30 @@ int test_lstm_regression(const float range[3],
     return 0;
 }
 
-/* Trains a multi layer LSTM followed by Dense layer to predict 
+/* Trains a multi layer LSTM followed by Dense layer to predict
  * the values of f(x) = sin(x) + 0.4 * sin(1.6 + 1.5 * x)
  *
  * layers array contains the size of each layer. One additional output layer
  * is implied. So for example if layers contains two elements, 32 and 16,
- * two LSTM layers will be created with size of 32 and 16, followed by 
+ * two LSTM layers will be created with size of 32 and 16, followed by
  * a Dense layer of size 1.
  *
  * range[0] - lowest input (x) value
  * range[1] - highest input (x) value (exclusive)
  * range[2] - increment between x values
  */
-int test_lstm_dense_regression(const float range[3], 
+int test_lstm_dense_regression(const float range[3],
                            const int layers[], int layers_cnt, char* optimizer,
                            float learning_rate, float weight_decay, int epochs)
-{    
-    #undef f 
+{   
+    #undef f
     #define f(x) (sin(x) + 0.4 * sin(1.6 + 1.5 * x))
     char* title = "f(x) = sin(x) + 0.4 * sin(1.6 + 1.5 * x)";
     printf("\n\nTrains LSTM + final dense layer to predict "
            "the values of the function \n    %s\n\n",title);
-    const float range_start = range[0]; 
+    const float range_start = range[0];
     const float range_end = range[1];
-    const float range_step = range[2]; 
+    const float range_step = range[2];
     const int L = layers_cnt + 1;
     const int M = (int) ((range_end - range_start) / range_step + 0.5);
     const int B = M;
@@ -228,10 +231,10 @@ int test_lstm_dense_regression(const float range[3],
     }
     /* Create Model */
     MODEL* m = model_create(L,B,D,1); /* normalize */
-    model_add(m,lstm_create(layers[0],1,1),"lstm"); 
+    model_add(m,lstm_create(layers[0],1,1),"lstm");
     for (int i = 1; i < L - 1; i++)
         model_add(m,lstm_create(layers[i],1,1),"lstm");
-    model_add(m,dense_create(N,"none",1),"dense"); 
+    model_add(m,dense_create(N,"none",1),"dense");
 
     model_compile(m,"mean-square-error",optimizer);
 
@@ -256,7 +259,8 @@ int test_lstm_dense_regression(const float range[3],
         for (int i = 0; i < M; i++)
             x[i] = X[i][0];
         plot_graph(x,(float*)y,(float*)yt,M,
-                   epochs,losses,accuracies,NULL,NULL,title);
+                   epochs,losses,accuracies,NULL,NULL,title,
+                   "Trains LSTM + final dense layer");
     }
 #else
     (void) accuracies;
@@ -277,9 +281,9 @@ int test_lstm_dense_regression(const float range[3],
     return 0;
 }
 
-/* Trains a Multi Layer Perceptron to predict the class of an 
- * Iris plant out of three classes, based on four features.  
- * Uses the R.A. Fisher Iris Plants Database 
+/* Trains a Multi Layer Perceptron to predict the class of an
+ * Iris plant out of three classes, based on four features. 
+ * Uses the R.A. Fisher Iris Plants Database
  *
  * https://archive.ics.uci.edu/dataset/53/iris
  *
@@ -288,10 +292,10 @@ int test_lstm_dense_regression(const float range[3],
  * three layers will be created with size of 32, 16, and 3.
  */
 int test_dense_classification(
-                        const int layers[], int layers_cnt, 
+                        const int layers[], int layers_cnt,
                         char* optimizer, int batch_size,
                         float learning_rate, float weight_decay, int epochs)
-{    
+{   
     const char* irisfile = "data/iris/iris.csv";
     char* title = "Confusion Matrix";
     printf("\n\nTrains a Multi Layer Perceptron to predict the \n");
@@ -321,21 +325,21 @@ int test_dense_classification(
         yc[j] = yc_t;
         fltcpy(X[j],x_t,D);
     }
-    /* Encode yc as one-hot vectors */    
+    /* Encode yc as one-hot vectors */   
     fltclr(yt,M * N);
     for (int i = 0; i < M; i++)
         yt[i][yc[i]] = 1.0;
-        
+       
     /* Create Model (multiple batches of B samples each) */
     MODEL* m = model_create(L,B,D,0); /* don't normalize */
-    model_add(m,dense_create(layers[0],"relu",1),"dense"); 
+    model_add(m,dense_create(layers[0],"relu",1),"dense");
     for (int i = 1; i < L - 1; i++)
         model_add(m,dense_create(layers[i],"relu",1),"dense");
-    model_add(m,dense_create(N,"softmax",1),"dense"); 
+    model_add(m,dense_create(N,"softmax",1),"dense");
 
     model_compile(m,"cross-entropy",optimizer);
 
-    /* Traininig set */
+    /* Training set */
     int trCnt = 8 * M / 10;
     fArr2D xTr = X;
     fArr2D yTr = yt;
@@ -348,7 +352,7 @@ int test_dense_classification(
     /* Test set */
     int teCnt = M - vdCnt - trCnt;
     fArr2D xTe = X + trCnt + vdCnt;
-    
+   
     float losses[epochs];
     float accuracies[epochs];
     float v_losses[epochs];
@@ -387,12 +391,13 @@ int test_dense_classification(
             cnt++;
     }
     printf("Test accuracy %5.3f\n",((float) cnt) / teCnt);
-    
+   
 #ifdef HAS_PLOT
     {
         #include "../plot/plot.h"
         plot_cm(cm,3,iris_class_names,
-                epochs,losses,accuracies,v_losses,v_accuracies,title,"numbers"); 
+                epochs,losses,accuracies,v_losses,v_accuracies,
+                title,"numbers","Trains MLP to predict iris plant types");
     }
 #else
     (void) accuracies;
@@ -418,7 +423,7 @@ const char* jvowels_class_names[JVOWELS_CLASS_CNT] = {
     "P1","P2","P3","P4","P5","P6","P7","P8","P9"
 };
 
-int read_jvowels_file(const char* input_path, const char* type, 
+int read_jvowels_file(const char* input_path, const char* type,
                       int n_sequences, int *seq_len,
                       int n_samples, float x[][JVOWELS_FEAT_CNT], int yc[])
 {
@@ -482,8 +487,8 @@ int read_jvowels_file(const char* input_path, const char* type,
         }
         if (i >= n_samples)
             break;
-        cnt = sscanf(line,FMTF " " FMTF " " FMTF " " FMTF " " 
-                          FMTF " " FMTF " " FMTF " " FMTF " " 
+        cnt = sscanf(line,FMTF " " FMTF " " FMTF " " FMTF " "
+                          FMTF " " FMTF " " FMTF " " FMTF " "
                           FMTF " " FMTF " " FMTF " " FMTF,
                           &x[i][0],&x[i][1],&x[i][2],&x[i][3],
                           &x[i][4],&x[i][5],&x[i][6],&x[i][7],
@@ -510,12 +515,12 @@ int read_jvowels_file(const char* input_path, const char* type,
  * https://archive.ics.uci.edu/dataset/128/japanese+vowels
  *
  * layers array contains the size of each layer. One additional output layer
- * is implied.  So for example if layers contains two elements, 32 and 16, 
- * two LSTM layers will be created with size of 32 and 16, followed by 
+ * is implied.  So for example if layers contains two elements, 32 and 16,
+ * two LSTM layers will be created with size of 32 and 16, followed by
  * a Dense layer of size 4.
  */
 int test_lstm_dense_classification(
-                        const int layers[], int layers_cnt, 
+                        const int layers[], int layers_cnt,
                         char* optimizer, int batch_size,
                         float learning_rate, float weight_decay, int epochs)
 {
@@ -563,7 +568,7 @@ int test_lstm_dense_classification(
     cnt = read_jvowels_file(jvowels_path,"test",STe,sTe,MTe,xTe,yTec);
     if (cnt != STe)
         return -1;
-        
+       
     /* Encode yc as one-hot vectors */
     fltclr(yTrt,MTr * N);
     for (int i = 0; i < MTr; i++)
@@ -571,16 +576,16 @@ int test_lstm_dense_classification(
     fltclr(yTet,MTe * N);
     for (int i = 0; i < MTe; i++)
         yTet[i][yTec[i] - 1] = 1.0;
-        
+       
     /* Create Model (multiple batches of B samples each) */
     MODEL* m = model_create(L,B,D,1); /* normalize */
-    model_add(m,lstm_create(layers[0],1,1),"lstm"); 
+    model_add(m,lstm_create(layers[0],1,1),"lstm");
     for (int i = 1; i < L - 1; i++)
         model_add(m,lstm_create(layers[i],1,1),"lstm");
-    model_add(m,dense_create(N,"softmax",1),"dense"); 
+    model_add(m,dense_create(N,"softmax",1),"dense");
 
     model_compile(m,"cross-entropy",optimizer);
-    
+   
     float losses[epochs];
     float accuracies[epochs];
     float v_losses[epochs];
@@ -612,7 +617,7 @@ int test_lstm_dense_classification(
         float ay[N];
         fltclr(ay,N);
         for (int j = 0; j < sTe[i]; j++)
-            for (int k = 0; k < N; k++) 
+            for (int k = 0; k < N; k++)
                 ay[k] += yp[j][k];
         /* Find class with highest value */
         ypc[i] = 0; /* Assume first one */
@@ -624,12 +629,13 @@ int test_lstm_dense_classification(
             cnt++;
     }
     printf("Test accuracy %5.3f\n",((float) cnt) / STe);
-    
+   
 #ifdef HAS_PLOT
     {
         #include "../plot/plot.h"
         plot_cm(cm,N,jvowels_class_names,
-                epochs,losses,accuracies,v_losses,v_accuracies,title,"numbers"); 
+                epochs,losses,accuracies,v_losses,v_accuracies,title,
+                "numbers","Recognize Japanese Vowels");
     }
 #else
     (void) accuracies;
@@ -692,7 +698,7 @@ int test_transformer_retrieval(int heads, int model_dim, int ffn_dim,
                                float learning_rate, float weight_decay,
                                int epochs)
 {
-    char* title = "last-pulse hold (selective retrieval, held-out sequence)";
+    char* title = "last-pulse hold";
     printf("\n\nTrains dense + transformer + dense on\n%s task\n\n",title);
 
     const int seq_len = 120;   /* sequence length T              */
@@ -764,7 +770,8 @@ int test_transformer_retrieval(int heads, int model_dim, int ffn_dim,
         for (int t = 0; t < T; t++)
             xv[t] = (float) t;
         plot_graph(xv,(float*)y,yVdf,T,
-                   epochs,losses,accuracies,v_losses,v_accuracies,title);
+                   epochs,losses,accuracies,v_losses,v_accuracies,
+                   title,"Trains dense + transformer + dense");
     }
 #else
     (void) accuracies; (void) losses;
@@ -790,13 +797,13 @@ int test_transformer_retrieval(int heads, int model_dim, int ffn_dim,
 
 int main(int argc, char** argv)
 {
-    const char* usage = 
+    const char* usage =
         "Usage: testmodel [-h | <test number>...]           \n"
         "for example 'testmodel 1 3' will runs tests 1 and 3\n"
-        "test numbers are 1..6 and are seperated by spaces  \n"
+        "test numbers are 1..7 and are seperated by spaces  \n"
         "runs all tests if none specified                   \n";
     int tests[6] = {0};
-    
+   
     if (argc > 1) {
         for (int i = 1; i < argc; i++) {
             int n = atoi(argv[i]);

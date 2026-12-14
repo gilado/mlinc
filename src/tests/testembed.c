@@ -650,7 +650,8 @@ int run_demo(void)
         normalize(x,nsamples,embedding_dim,mean,sdev,0);
 
         PCA(x,r,nsamples,embedding_dim,rdim);
-        plot_embeddings(r,nsamples,vector_names,"PCA of word embeddings");
+        plot_embeddings(r,nsamples,vector_names,
+                        "PCA of word embeddings","testembed");
     }
 #endif
     (void) losses;
